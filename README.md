@@ -2382,6 +2382,12 @@ The workflow passes `resource-group-name: generalapps` to the deploy step so the
 
 Production configuration is stored as App Service application settings on the Web App, not in the repository.
 
+### Telemetry
+
+Telemetry reaches Application Insights (`barretapi20261110848`) through the Azure Monitor OpenTelemetry exporter in `BarretApi.ServiceDefaults`. It is turned on whenever `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, and that setting is configured on the Web App. Locally under Aspire, telemetry goes to the dashboard over OTLP instead.
+
+Keep the App Service **codeless Application Insights agent** turned off (`ApplicationInsightsAgent_EXTENSION_VERSION=disabled`). When it was on, a platform restart on 2026-12-03 made every resilience-wrapped `HttpClient` call fail with `FileNotFoundException` for `Microsoft.Extensions.Http.Diagnostics`, even though the DLL was deployed. The agent also duplicates the telemetry the exporter already sends.
+
 Build and deploy are a single job. They were split so the publish output could cross between two GitHub-hosted runners as an artifact; both halves now run on the same machine, so that upload/download round-trip was removed.
 
 CI runs the full test suite before publishing, but running it locally before pushing catches failures sooner:
