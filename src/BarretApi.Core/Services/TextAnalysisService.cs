@@ -9,6 +9,8 @@ namespace BarretApi.Core.Services;
 /// </summary>
 public sealed partial class TextAnalysisService
 {
+    private const int MinWordLength = 3;
+
     /// <summary>
     /// Analyzes the given text and returns the top words by frequency.
     /// </summary>
@@ -23,63 +25,63 @@ public sealed partial class TextAnalysisService
         }
 
         var wordCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        var tokens = TokenPattern().Split(text);
 
-        foreach (var token in tokens)
+        foreach (Match match in WordPattern().Matches(Normalize(text)))
         {
-            var cleaned = StripPunctuation(token).ToLowerInvariant();
+            var word = NormalizeWord(match.Value);
 
-            if (cleaned.Length < 3)
+            if (word is null)
             {
                 continue;
             }
 
-            if (EnglishStopWords.IsStopWord(cleaned))
-            {
-                continue;
-            }
-
-            if (wordCounts.TryGetValue(cleaned, out var count))
-            {
-                wordCounts[cleaned] = count + 1;
-            }
-            else
-            {
-                wordCounts[cleaned] = 1;
-            }
+            wordCounts[word] = wordCounts.GetValueOrDefault(word) + 1;
         }
 
         return wordCounts
             .OrderByDescending(kvp => kvp.Value)
+            .ThenBy(kvp => kvp.Key, StringComparer.Ordinal)
             .Take(maxWords)
             .Select(kvp => new WordFrequency(kvp.Key, kvp.Value))
             .ToList();
     }
 
-    private static string StripPunctuation(string word)
+    /// <summary>
+    /// Lowercases the text, unifies apostrophe variants, and removes invisible
+    /// format characters (zero-width spaces, soft hyphens, BOMs) that would
+    /// otherwise prevent a token from matching the stop-word list.
+    /// </summary>
+    private static string Normalize(string text)
     {
-        var span = word.AsSpan();
-        var start = 0;
-        var end = span.Length - 1;
-
-        while (start <= end && char.IsPunctuation(span[start]))
-        {
-            start++;
-        }
-
-        while (end >= start && char.IsPunctuation(span[end]))
-        {
-            end--;
-        }
-
-        if (start > end)
-        {
-            return string.Empty;
-        }
-
-        return span[start..(end + 1)].ToString();
+        var withoutFormatChars = FormatCharPattern().Replace(text, string.Empty);
+        return EnglishStopWords.NormalizeApostrophes(withoutFormatChars).ToLowerInvariant();
     }
 
-    [GeneratedRegex(@"[\s\r\n\t]+", RegexOptions.Compiled)]
-    private static partial Regex TokenPattern();
+    /// <summary>
+    /// Returns the word to count, or null when the token should be skipped.
+    /// </summary>
+    private static string? NormalizeWord(string token)
+    {
+        if (EnglishStopWords.IsStopWord(token))
+        {
+            return null;
+        }
+
+        // Fold possessives ("barret's" -> "barret") so they count with the base word.
+        var word = token.EndsWith("'s", StringComparison.Ordinal) ? token[..^2] : token;
+
+        if (word.Length < MinWordLength || !word.Any(char.IsLetter) || EnglishStopWords.IsStopWord(word))
+        {
+            return null;
+        }
+
+        return word;
+    }
+
+    // A run of letters/digits, optionally joined by internal apostrophes ("it's", "o'clock").
+    [GeneratedRegex(@"[\p{L}\p{M}\p{N}]+(?:'[\p{L}\p{M}\p{N}]+)*")]
+    private static partial Regex WordPattern();
+
+    [GeneratedRegex(@"\p{Cf}+")]
+    private static partial Regex FormatCharPattern();
 }
