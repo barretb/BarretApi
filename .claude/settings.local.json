@@ -6,5 +6,9 @@
       "Bash(dotnet build:*)",
       "Bash(powershell -ExecutionPolicy Bypass -File \"c:/projects/BarretApi/fix-tests.ps1\")"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "aspire"
+  ],
+  "enableAllProjectMcpServers": true
 }
