@@ -1,4 +1,5 @@
 using AngleSharp;
+using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using BarretApi.Core.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -88,6 +89,18 @@ public sealed class AngleSharpHtmlTextExtractor(
             element.Remove();
         }
 
-        return document.Body?.TextContent?.Trim() ?? string.Empty;
+        if (document.Body is null)
+        {
+            return string.Empty;
+        }
+
+        // Join individual text nodes with spaces. Body.TextContent concatenates adjacent
+        // elements directly, so "<li>Home</li><li>About</li>" would become "HomeAbout".
+        var textNodes = document.Body
+            .Descendants<IText>()
+            .Select(node => node.Data)
+            .Where(data => !string.IsNullOrWhiteSpace(data));
+
+        return string.Join(' ', textNodes).Trim();
     }
 }

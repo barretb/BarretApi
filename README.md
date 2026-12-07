@@ -1421,7 +1421,7 @@ Use the `sub` value to construct your `AuthorUrn`: `urn:li:person:<sub>`.
 
 ### POST /api/word-cloud — Generate Word Cloud
 
-Generates a PNG word cloud image from the visible text content of a web page. Common English stop words are excluded and words are sized proportionally to their frequency on the page.
+Generates a PNG word cloud image from the visible text content of a web page. Common English stop words (articles, pronouns, contractions such as "it's" or "I’m" with straight or curly apostrophes, and low-signal filler words such as "far" or "especially") are excluded, possessives are folded into their base word, numbers are ignored, and words are sized proportionally to their frequency on the page.
 
 | Detail | Value |
 |---|---|
