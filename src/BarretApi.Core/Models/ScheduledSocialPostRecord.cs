@@ -28,6 +28,7 @@ public sealed class ScheduledSocialPostRecord
 	public string? ManagementNote { get; set; }
 	public List<PostDeliveryConfirmation> DeliveryConfirmations { get; set; } = [];
 	public int AttemptCount { get; set; }
+	public int? HistoryRetryBaseAttempt { get; set; }
 }
 
 public sealed class StoredImageData

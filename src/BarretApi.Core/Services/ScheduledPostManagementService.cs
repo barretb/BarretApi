@@ -273,7 +273,7 @@ public sealed class ScheduledPostManagementService(
 		}
 	}
 
-	private static bool HasPublishedEvidence(PlatformPostResult result)
+	internal static bool HasPublishedEvidence(PlatformPostResult result)
 	{
 		return result.Success || !string.IsNullOrWhiteSpace(result.PostId) || !string.IsNullOrWhiteSpace(result.PostUrl)
 			|| result.ThreadResults?.Any(HasPublishedEvidence) == true;

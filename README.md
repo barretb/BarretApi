@@ -13,6 +13,7 @@ for long posts and automated blog promotion from an RSS feed.
   - [POST /api/social-posts — Create Social Post (JSON)](#post-apisocial-posts--create-social-post-json)
   - [POST /api/social-posts/upload — Create Social Post (Multipart Upload)](#post-apisocial-postsupload--create-social-post-multipart-upload)
   - [Centralized posting history](#centralized-posting-history)
+  - [Manual retries from history](#manual-retries-from-history)
   - [Automated post retries](#automated-post-retries)
   - [Scheduled Post Management](#scheduled-post-management)
   - [POST /api/social-posts/scheduled/process — Process Due Scheduled Posts](#post-apisocial-postsscheduledprocess--process-due-scheduled-posts)
@@ -467,12 +468,13 @@ When `scheduledFor` is provided and is in the future, the response indicates the
 ### Centralized posting history
 
 BarretApi records each publishing attempt from the API, one-off queue, and
-recurring jobs. Use the following read-only routes with the `X-Api-Key` header.
+recurring jobs. Use the following routes with the `X-Api-Key` header.
 
 | Method | Route | Result |
 | --- | --- | --- |
 | GET | `/api/social-posts/history` | Attempts, newest first. |
 | GET | `/api/social-posts/history/{id}` | One `post`, or 404 if unknown. |
+| POST | `/api/social-posts/history/{id}/retry` | Retry failed platforms. |
 
 For example, find recent partial deliveries that targeted Mastodon.
 
@@ -499,12 +501,13 @@ results still show which other platforms succeeded.
         "runId": "run-example",
         "publicationId": "a026ba9158094738817add84ab8a04af",
         "trigger": "Scheduled",
-        "attempt": 1
+        "attempt": 3
       },
       "text": "Use small batches.",
       "hashtags": [],
       "imageCount": 0,
       "status": "Partial",
+      "retryablePlatforms": ["mastodon"],
       "results": [
         {
           "platform": "bluesky",
@@ -551,6 +554,48 @@ partition key. Records persist independently of job run retention. History
 stores post text and receipts but excludes image files, private blob names,
 raw exceptions, and provider error messages. A failed history write is logged
 and can leave a gap. It never triggers another publish.
+
+### Manual retries from history
+
+Find the failed attempt with `GET /api/social-posts/history`, then inspect
+`GET /api/social-posts/history/{id}`. Use the **attempt ID** and choose one
+or more distinct names from `post.retryablePlatforms`. The API checks live
+queue and RSS records before sending. Automatic retries have priority.
+An empty list means this attempt has no available retries.
+
+```bash
+curl -X POST -H "X-Api-Key: $BARRET_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"platforms":["mastodon"]}' \
+  "https://api.barretblake.com/api/social-posts/history/$ID/retry"
+```
+
+The request sends the original content once to each selected platform.
+Content edits are rejected. For uncertain outcomes such as timeouts, first
+verify that the post is absent on every selected provider. Only then add
+`"confirmNotPublished": true` to the body. A successful receipt, post ID,
+URL or published thread segment always blocks replay of that platform.
+
+The response contains a new `post` with `retryOfId`, a new `id`, and results
+for just the requested platforms. HTTP 200 means success, 207 means partial
+delivery and 502 means all selected deliveries failed. If a retry fails,
+use its new ID for another attempt. The original receipts remain available.
+HTTP 400 indicates invalid input, 404 an unknown ID and 409 a conflict such
+as a stale attempt, missing content or an already claimed platform.
+
+For new failures the API keeps a private snapshot under `history/` in the
+scheduled post blob container. This includes prepared text, thread segments,
+available original image bytes and alt text. Snapshots persist with history.
+The API never returns private blob paths or image data. Incomplete image
+downloads cannot be replayed as text. Older records without retry metadata
+support immediate plain text posts and random RSS text posts, plus scheduled
+posts with verifiable queue content and any original uploads. Older automated
+attempts lack enough information to exclude subsequent deliveries.
+
+Claims are saved before publishing. A crash can leave a claim consumed
+without a new receipt. Check the provider before taking further action.
+Scheduled retries update the live queue, and successful RSS retries prevent
+the next poll from sending the same entry again.
 
 ### Automated post retries
 

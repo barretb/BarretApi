@@ -11,6 +11,9 @@ public sealed class SocialPost
 	public IReadOnlyList<ImageUrl> ImageUrls { get; init; } = [];
 	public IReadOnlyList<string> TargetPlatforms { get; init; } = [];
 	public bool AutoThread { get; init; }
+	internal string? TipId { get; init; }
+	internal string? EntryIdentity { get; init; }
+	internal string? PromotionRunId { get; init; }
 }
 
 /// <summary>

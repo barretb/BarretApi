@@ -33,6 +33,12 @@ public sealed record PostHistoryDetails
 	public DateTimeOffset? ScheduledForUtc { get; init; }
 	public int? ScheduledAttempt { get; init; }
 	public PostingJobDetails? Job { get; init; }
+	public string? RetryOfId { get; init; }
+	public IReadOnlyList<string>? RetryablePlatforms { get; init; }
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string? RetryBlob { get; init; }
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string? Version { get; init; }
 	public required IReadOnlyList<PostDeliveryDetails> Results { get; init; }
 }
 

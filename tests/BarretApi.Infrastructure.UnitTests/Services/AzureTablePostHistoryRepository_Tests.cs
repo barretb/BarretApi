@@ -17,6 +17,9 @@ public sealed class AzureTablePostHistoryRepository_Tests
 			Kind = "Automated",
 			Source = "rss-promotion",
 			Status = "Partial",
+			RetryOfId = "parent",
+			RetryBlob = "private/blob",
+			RetryablePlatforms = [],
 			Hashtags = ["dotnet"],
 			Text = new string('星', 10000),
 			Job = new PostingJobDetails("blog", "run", "Scheduled", 1),
@@ -35,6 +38,10 @@ public sealed class AzureTablePostHistoryRepository_Tests
 		entity.GetBoolean("HasBluesky").ShouldBe(true);
 		restored.Text.ShouldBe(post.Text);
 		restored.Job.ShouldBe(post.Job);
+		restored.RetryBlob.ShouldBe(post.RetryBlob);
+		restored.RetryOfId.ShouldBe(post.RetryOfId);
+		restored.RetryablePlatforms.ShouldNotBeNull().ShouldBeEmpty();
+		System.Text.Json.JsonSerializer.Serialize(restored).ShouldNotContain("private/blob");
 		restored.Results.Single().Segments!.Single().PostId.ShouldBe("root");
 	}
 

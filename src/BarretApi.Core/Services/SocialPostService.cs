@@ -161,8 +161,10 @@ public sealed class SocialPostService(
 	private async Task<ThreadPostingResult> PostThreadToPlatformAsync(
 		ISocialPlatformClient client,
 		SocialThread thread,
-		CancellationToken cancellationToken)
+		CancellationToken cancellationToken,
+		bool preparedText = false)
 	{
+		var preparedThread = new List<ThreadPost>();
 		try
 		{
 			var config = await client.GetConfigurationAsync(cancellationToken);
@@ -170,9 +172,8 @@ public sealed class SocialPostService(
 
 			foreach (var segment in thread.Segments)
 			{
-				var hashtagResult = _hashtagService.ProcessHashtags(segment.Text, segment.Hashtags);
-				var textWithHashtags = hashtagResult.FinalText;
-				var shortenedText = _textShorteningService.Shorten(textWithHashtags, config.MaxCharacters);
+				var shortenedText = preparedText ? segment.Text : _textShorteningService.Shorten(
+					_hashtagService.ProcessHashtags(segment.Text, segment.Hashtags).FinalText, config.MaxCharacters);
 
 				var allImages = new List<ImageData>(segment.Images);
 				foreach (var imageUrl in segment.ImageUrls)
@@ -181,6 +182,7 @@ public sealed class SocialPostService(
 					allImages.Add(imageData);
 				}
 
+				preparedThread.Add(new ThreadPost { Text = shortenedText, Images = allImages });
 				var uploadedImages = new List<UploadedImage>();
 				foreach (var imageData in allImages)
 				{
@@ -209,6 +211,7 @@ public sealed class SocialPostService(
 			{
 				Platform = client.PlatformName,
 				Success = allSucceeded,
+				PreparedThread = preparedThread,
 				SegmentResults = segmentResults
 			};
 		}
@@ -220,6 +223,7 @@ public sealed class SocialPostService(
 				Platform = client.PlatformName,
 				Success = false,
 				ErrorMessage = ex.Message,
+				PreparedThread = preparedThread.Count == thread.Segments.Count ? preparedThread : null,
 				ErrorCode = "UNKNOWN_ERROR"
 			};
 		}
@@ -265,7 +269,7 @@ public sealed class SocialPostService(
 				{
 					results = [.. results, .. unavailable];
 				}
-				await _history.RecordAsync(post, results, started, details);
+				await _history.RecordAsync(post, results, started, details, job is not null && attempt < job.MaxAttempts, plan.Images);
 			}
 
 			if (job is null || attempt >= job.MaxAttempts)
@@ -293,6 +297,22 @@ public sealed class SocialPostService(
 	{
 		var plan = PreparePublication(post);
 		return await PublishBatchAsync(plan, plan.Targets, cancellationToken);
+	}
+
+	internal async Task<PlatformPostResult> RetryPlatformAsync(string platform, PostHistoryDetails post,
+		HistoryRetrySnapshot snapshot, CancellationToken ct)
+	{
+		var client = _clients[platform];
+		if (snapshot.Threads.TryGetValue(platform, out var segments))
+		{
+			var thread = new SocialThread { Segments = segments };
+			return PostHistoryWriter.ThreadResult(await PostThreadToPlatformAsync(client, thread, ct, preparedText: true));
+		}
+
+		var target = new DeliveryTarget(client) { Segments = snapshot.Segments.GetValueOrDefault(platform) };
+		var text = target.Segments is null ? _hashtagService.ProcessHashtags(post.Text, post.Hashtags).FinalText : post.Text;
+		var images = snapshot.ScheduledImages.GetValueOrDefault(platform, snapshot.Images);
+		return await PostToPlatformAsync(target, text, images, snapshot.AutoThread, ct);
 	}
 
 	private sealed class DeliveryTarget(ISocialPlatformClient client)
@@ -337,8 +357,11 @@ public sealed class SocialPostService(
 			}).ToList();
 		}
 
-		return await Task.WhenAll(pending.Select(target =>
-			PostToPlatformAsync(target, plan.Text, plan.Images, plan.Post.AutoThread, ct)));
+		return await Task.WhenAll(pending.Select(async target =>
+		{
+			var result = await PostToPlatformAsync(target, plan.Text, plan.Images, plan.Post.AutoThread, ct);
+			return result.Success ? result : result with { PreparedSegments = target.Segments, ResolvedImages = plan.Images };
+		}));
 	}
 
 	public IReadOnlyList<string> GetTargetPlatformNames(IReadOnlyList<string> requestedPlatforms)

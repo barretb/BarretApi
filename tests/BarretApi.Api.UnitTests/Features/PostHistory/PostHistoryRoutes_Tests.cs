@@ -21,6 +21,7 @@ public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 	private const string Path = "/api/social-posts/history";
 	private const string Id = "2516035550000000000-123456789012345678901234567890ab";
 	private readonly IPostHistoryRepository _repository = Substitute.For<IPostHistoryRepository>();
+	private readonly IHistoryRetryService _retry = Substitute.For<IHistoryRetryService>();
 	private readonly WebApplication _app;
 	private readonly HttpClient _client;
 
@@ -29,6 +30,7 @@ public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
 		builder.Services.AddSingleton(_repository);
+		builder.Services.AddSingleton(_retry);
 		builder.Configuration["Auth:ApiKey"] = "test-key";
 		builder.Services.Configure<ApiKeyOptions>(builder.Configuration.GetSection(ApiKeyOptions.SectionName));
 		builder.Services.AddAuthentication(ApiKeyAuthHandler.SchemeName)
@@ -46,6 +48,79 @@ public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 		_app.StartAsync().GetAwaiter().GetResult();
 		_client = _app.GetTestClient();
 		_client.DefaultRequestHeaders.Add(ApiKeyAuthHandler.HeaderName, "test-key");
+	}
+
+	[Fact]
+	public async Task RequiresAuthentication_GivenRetryRequest()
+	{
+		_client.DefaultRequestHeaders.Remove(ApiKeyAuthHandler.HeaderName);
+
+		using var response = await _client.PostAsJsonAsync($"{Path}/{Id}/retry", new { platforms = new[] { "bluesky" } });
+
+		response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+		await _retry.DidNotReceiveWithAnyArgs().RetryAsync(default!, default);
+	}
+
+	[Theory]
+	[InlineData("""{}""")]
+	[InlineData("""{"platforms":null}""")]
+	[InlineData("""{"platforms":[]}""")]
+	[InlineData("""{"platforms":["test"]}""")]
+	[InlineData("""{"platforms":["bluesky","Bluesky"]}""")]
+	[InlineData("""{"platforms":["bluesky"],"text":"replacement"}""")]
+	public async Task RejectsInvalidRetry_GivenInvalidBody(string body)
+	{
+		using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+
+		using var response = await _client.PostAsync($"{Path}/{Id}/retry", content);
+
+		response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+		await _retry.DidNotReceiveWithAnyArgs().RetryAsync(default!, default);
+	}
+
+	[Theory]
+	[InlineData("Succeeded", 200)]
+	[InlineData("Partial", 207)]
+	[InlineData("Failed", 502)]
+	public async Task ReturnsOnlyPublicReceipts_GivenACompletedRetry(string status, int expected)
+	{
+		var post = new PostHistoryDetails
+		{
+			Id = "new",
+			RetryOfId = Id,
+			Kind = "Immediate",
+			Source = "post",
+			Status = status,
+			AttemptedAtUtc = DateTimeOffset.UtcNow,
+			CompletedAtUtc = DateTimeOffset.UtcNow,
+			Text = "original",
+			Hashtags = [],
+			Results = [],
+			RetryBlob = "private-blob",
+			Version = "private-version"
+		};
+		_retry.RetryAsync(Arg.Is<RetryHistoryCommand>(c => c != null && c.Id == Id && c.ConfirmNotPublished
+			&& c.Platforms.Single() == "mastodon"), Arg.Any<CancellationToken>()).Returns(new HistoryRetryResult(post));
+
+		using var response = await _client.PostAsJsonAsync($"{Path}/{Id}/retry",
+			new { platforms = new[] { "mastodon" }, confirmNotPublished = true });
+
+		((int)response.StatusCode).ShouldBe(expected);
+		var body = await response.Content.ReadAsStringAsync();
+		body.ShouldContain(Id);
+		body.ShouldNotContain("private-");
+	}
+
+	[Theory]
+	[InlineData(null, 404)]
+	[InlineData("Already published", 409)]
+	public async Task ReturnsError_GivenUnavailableAttempt(string? conflict, int expected)
+	{
+		_retry.RetryAsync(Arg.Any<RetryHistoryCommand>(), Arg.Any<CancellationToken>()).Returns(new HistoryRetryResult(null, conflict));
+
+		using var response = await _client.PostAsJsonAsync($"{Path}/{Id}/retry", new { platforms = new[] { "mastodon" } });
+
+		((int)response.StatusCode).ShouldBe(expected);
 	}
 
 	[Theory]

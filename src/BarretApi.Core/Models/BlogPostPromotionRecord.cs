@@ -16,6 +16,8 @@ public sealed class BlogPostPromotionRecord
     public required string Title { get; set; }
     public required DateTimeOffset PublishedAtUtc { get; set; }
     public string? FeedUrl { get; set; }
+    public string? InitialRunId { get; set; }
+    public string? ReminderRunId { get; set; }
     public PostAttemptStatus InitialPostStatus { get; set; } = PostAttemptStatus.NotAttempted;
     public DateTimeOffset? InitialPostAttemptedAtUtc { get; set; }
     public DateTimeOffset? InitialPostSucceededAtUtc { get; set; }

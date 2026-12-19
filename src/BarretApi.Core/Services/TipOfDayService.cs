@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -43,6 +43,7 @@ public sealed class TipOfDayService(
 		var post = new SocialPost
 		{
 			Source = "tip-of-day",
+			TipId = selectedTip.TipId,
 			Text = BuildPostText(selectedTip, command.Leader),
 			TargetPlatforms = command.Platforms
 		};

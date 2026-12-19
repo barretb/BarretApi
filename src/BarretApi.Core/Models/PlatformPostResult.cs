@@ -5,6 +5,8 @@ public sealed record PlatformPostResult
 	public required string Platform { get; init; }
 	public required bool Success { get; init; }
 	internal bool ImageResized { get; init; }
+	internal IReadOnlyList<string>? PreparedSegments { get; init; }
+	internal IReadOnlyList<ImageData>? ResolvedImages { get; init; }
 	public string? PostId { get; init; }
 	public string? PostUrl { get; init; }
 	public string? PublishedText { get; init; }

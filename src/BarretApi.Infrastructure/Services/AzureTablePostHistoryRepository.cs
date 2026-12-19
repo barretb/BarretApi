@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.RegularExpressions;
+using Azure;
 using Azure.Data.Tables;
 using Azure.Identity;
 using BarretApi.Core.Configuration;
@@ -41,6 +42,33 @@ public sealed class AzureTablePostHistoryRepository : IPostHistoryRepository
 		return response.HasValue ? FromEntity(response.Value!) : null;
 	}
 
+	// Consume the selected failures before any provider request. Never release
+	// the claim on timeout. A new failed attempt carries its own retry rights.
+	public async Task<bool> TryClaimRetryAsync(PostHistoryDetails post, IReadOnlyList<string> platforms, CancellationToken cancellationToken)
+	{
+		if (string.IsNullOrEmpty(post.Version) || post.Version == "*" || platforms.Count == 0)
+		{
+			return false;
+		}
+
+		var remaining = (post.RetryablePlatforms ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		if (!platforms.All(remaining.Remove))
+		{
+			return false;
+		}
+		var updated = post with { RetryablePlatforms = remaining.ToArray() };
+		try
+		{
+			await _table.UpdateEntityAsync(ToEntity(updated, _partition), new ETag(post.Version),
+				TableUpdateMode.Replace, cancellationToken);
+			return true;
+		}
+		catch (RequestFailedException ex) when (ex.Status is 404 or 412)
+		{
+			return false;
+		}
+	}
+
 	public async Task<PostHistoryPage> ListAsync(PostHistoryQuery query, CancellationToken cancellationToken)
 	{
 		ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
@@ -70,6 +98,7 @@ public sealed class AzureTablePostHistoryRepository : IPostHistoryRepository
 			["Source"] = post.Source,
 			["Status"] = post.Status.ToLowerInvariant(),
 			["JobName"] = post.Job?.Name.ToLowerInvariant(),
+			["RetryBlob"] = post.RetryBlob,
 			["ScheduledPostId"] = post.ScheduledPostId
 		};
 		foreach (var result in post.Results)
@@ -103,7 +132,8 @@ public sealed class AzureTablePostHistoryRepository : IPostHistoryRepository
 		}
 
 		buffer.Position = 0;
-		return JsonSerializer.Deserialize<PostHistoryDetails>(buffer) ?? throw new InvalidDataException("Empty history payload.");
+		var post = JsonSerializer.Deserialize<PostHistoryDetails>(buffer) ?? throw new InvalidDataException("Empty history payload.");
+		return post with { Version = entity.ETag.ToString(), RetryBlob = entity.GetString("RetryBlob") };
 	}
 
 	internal static string BuildFilter(PostHistoryQuery query, string partition)

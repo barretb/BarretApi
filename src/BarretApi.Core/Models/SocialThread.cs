@@ -1,4 +1,4 @@
-namespace BarretApi.Core.Models;
+﻿namespace BarretApi.Core.Models;
 
 public sealed class SocialThread
 {
@@ -26,6 +26,7 @@ public sealed class ThreadSegmentPost
 
 public sealed class ThreadPostingResult
 {
+    internal IReadOnlyList<ThreadPost>? PreparedThread { get; init; }
     public required string Platform { get; init; }
     public required bool Success { get; init; }
     public IReadOnlyList<PlatformPostResult> SegmentResults { get; init; } = [];

@@ -233,13 +233,14 @@ public sealed class ScheduledSocialPostProcessor(
 		};
 	}
 
-	private static void SetDeliveryOutcome(ScheduledSocialPostRecord record)
+	internal static void SetDeliveryOutcome(ScheduledSocialPostRecord record)
 	{
 		var allSucceeded = record.TargetPlatforms.Count > 0 && record.TargetPlatforms.All(platform =>
 			record.DeliveryResults.Any(result => result.Success
 				&& string.Equals(result.Platform, platform, StringComparison.OrdinalIgnoreCase)));
+		var missing = record.TargetPlatforms.Except(record.DeliveryResults.Select(r => r.Platform), StringComparer.OrdinalIgnoreCase);
 		record.Status = allSucceeded ? ScheduledPostStatus.Published
-			: record.DeliveryResults.Any(NeedsReview) ? ScheduledPostStatus.NeedsReview : ScheduledPostStatus.Failed;
+			: missing.Any() || record.DeliveryResults.Any(NeedsReview) ? ScheduledPostStatus.NeedsReview : ScheduledPostStatus.Failed;
 		record.PublishedAtUtc = allSucceeded ? DateTimeOffset.UtcNow : null;
 		record.LastErrorCode = allSucceeded ? null
 			: record.Status == ScheduledPostStatus.NeedsReview ? "DELIVERY_UNCERTAIN" : "PARTIAL_PLATFORM_FAILURE";
@@ -256,6 +257,11 @@ public sealed class ScheduledSocialPostProcessor(
 			return false;
 		}
 
+		if (ScheduledPostManagementService.HasPublishedEvidence(result))
+		{
+			return true;
+		}
+
 		if (result.ThreadResults is { Count: > 0 } segments)
 		{
 			return segments.Any(segment => segment.Success)
@@ -266,11 +272,13 @@ public sealed class ScheduledSocialPostProcessor(
 			or "IMAGE_DOWNLOAD_FAILED" or "IMAGE_UPLOAD_FAILED" or "PLATFORM_NOT_CONFIGURED");
 	}
 
-	private static PlatformPostResult WithoutExceptions(PlatformPostResult result)
+	internal static PlatformPostResult WithoutExceptions(PlatformPostResult result)
 	{
 		return result with
 		{
 			Error = null,
+			PreparedSegments = null,
+			ResolvedImages = null,
 			PublishedText = null,
 			ThreadResults = result.ThreadResults?.Select(WithoutExceptions).ToList()
 		};
@@ -317,12 +325,13 @@ public sealed class ScheduledSocialPostProcessor(
 			record.ScheduledPostId);
 	}
 
-	private async Task<SocialPost> MapToSocialPostAsync(ScheduledSocialPostRecord record, CancellationToken cancellationToken)
+	internal static async Task<IReadOnlyList<ImageData>> LoadUploadsAsync(ScheduledSocialPostRecord record,
+		IScheduledPostImageStore store, CancellationToken cancellationToken)
 	{
 		var images = new List<ImageData>();
 		foreach (var storedImage in record.UploadedImages)
 		{
-			var content = await _scheduledPostImageStore.DownloadAsync(storedImage.BlobName, cancellationToken);
+			var content = await store.DownloadAsync(storedImage.BlobName, cancellationToken);
 			images.Add(new ImageData
 			{
 				Content = content,
@@ -332,6 +341,11 @@ public sealed class ScheduledSocialPostProcessor(
 			});
 		}
 
+		return images;
+	}
+
+	private async Task<SocialPost> MapToSocialPostAsync(ScheduledSocialPostRecord record, CancellationToken cancellationToken)
+	{
 		return new SocialPost
 		{
 			Text = record.Text,
@@ -339,7 +353,7 @@ public sealed class ScheduledSocialPostProcessor(
 			Hashtags = record.Hashtags,
 			TargetPlatforms = record.TargetPlatforms,
 			ImageUrls = record.ImageUrls,
-			Images = images
+			Images = await LoadUploadsAsync(record, _scheduledPostImageStore, cancellationToken)
 		};
 	}
 }

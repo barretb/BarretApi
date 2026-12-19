@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
@@ -73,6 +73,7 @@ public sealed class BlogPromotionOrchestrator_RunAsync_ReminderFeedUrl_Tests
             }
         });
 
+        _repository.TryReserveAsync(Arg.Any<BlogPostPromotionRecord>(), Arg.Any<CancellationToken>()).Returns(true);
         _sut = new BlogPromotionOrchestrator(
             _feedReader,
             _repository,

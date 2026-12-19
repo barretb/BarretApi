@@ -129,6 +129,8 @@ public sealed class BlogPromotionOrchestrator(
                 new SocialPost
                 {
                     Source = "rss-promotion",
+                    EntryIdentity = entry.EntryIdentity,
+                    PromotionRunId = runId,
                     Text = BuildInitialPostText(entry, header),
                     Hashtags = entry.Tags,
                     ImageUrls = BuildImageUrls(entry),
@@ -137,6 +139,7 @@ public sealed class BlogPromotionOrchestrator(
                 cancellationToken);
 
             var initialSucceeded = initialResults.Any(r => r.Success);
+            initialRecord.InitialRunId = runId;
             initialRecord.InitialPostStatus = FinalStatus(initialResults);
             initialRecord.InitialPostSucceededAtUtc = initialSucceeded ? now : null;
             initialRecord.InitialPostResultCode = initialSucceeded ? "OK" : "INITIAL_POST_FAILED";
@@ -201,6 +204,8 @@ public sealed class BlogPromotionOrchestrator(
                     new SocialPost
                     {
                         Source = "rss-reminder",
+                        EntryIdentity = trackedRecord.EntryIdentity,
+                        PromotionRunId = runId,
                         Text = BuildReminderPostText(trackedRecord, header),
                         Hashtags = ResolveReminderTags(feedEntriesByIdentity, trackedRecord),
                         ImageUrls = ResolveReminderImageUrls(feedEntriesByIdentity, trackedRecord),
@@ -209,6 +214,7 @@ public sealed class BlogPromotionOrchestrator(
                     cancellationToken);
 
                 var reminderSucceeded = reminderResults.Any(r => r.Success);
+                trackedRecord.ReminderRunId = runId;
                 trackedRecord.ReminderPostStatus = FinalStatus(reminderResults);
                 trackedRecord.ReminderPostSucceededAtUtc = reminderSucceeded ? now : null;
                 trackedRecord.ReminderPostResultCode = reminderSucceeded ? "OK" : "REMINDER_POST_FAILED";
@@ -233,18 +239,19 @@ public sealed class BlogPromotionOrchestrator(
     // An interrupted publish must not make the next feed poll send the same entry again.
     private async Task<bool> TryReserveAsync(BlogPostPromotionRecord record, PromotionPhase phase, CancellationToken ct)
     {
-        if (PostingJobScope.Current is not { } job)
+        if (PostingJobScope.Current is { } job)
         {
-            return true;
+            await job.BeginPublishingAsync(ct);
         }
 
-        await job.BeginPublishingAsync(ct);
         if (phase == PromotionPhase.Initial)
         {
+            record.InitialRunId = null;
             record.InitialPostStatus = PostAttemptStatus.NeedsReview;
         }
         else
         {
+            record.ReminderRunId = null;
             record.ReminderPostStatus = PostAttemptStatus.NeedsReview;
         }
         return await _promotionRepository.TryReserveAsync(record, ct);
@@ -256,7 +263,7 @@ public sealed class BlogPromotionOrchestrator(
         {
             return PostAttemptStatus.Succeeded;
         }
-        return PostingJobScope.Current is not null && results.Any(AutomatedDeliveryPolicy.RequiresReview)
+        return results.Any(AutomatedDeliveryPolicy.RequiresReview)
             ? PostAttemptStatus.NeedsReview : PostAttemptStatus.Failed;
     }
 

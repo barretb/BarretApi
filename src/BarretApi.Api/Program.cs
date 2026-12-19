@@ -136,6 +136,8 @@ builder.Services.AddSingleton<IBlogPostPromotionRepository, AzureTableBlogPostPr
 builder.Services.AddSingleton<IScheduledSocialPostRepository, AzureTableScheduledSocialPostRepository>();
 builder.Services.AddSingleton<IPostHistoryRepository, AzureTablePostHistoryRepository>();
 builder.Services.AddSingleton<PostHistoryWriter>();
+builder.Services.AddSingleton<HistoryRetrySources>();
+builder.Services.AddSingleton<IHistoryRetryService, HistoryRetryService>();
 builder.Services.AddSingleton<IScheduledPostImageStore, AzureBlobScheduledPostImageStore>();
 builder.Services.AddSingleton<ITipOfDayRepository, AzureTableTipOfDayRepository>();
 builder.Services.AddSingleton(TimeProvider.System);

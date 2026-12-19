@@ -21,6 +21,8 @@ public static class ScheduledPostClaimPolicy
 			return false;
 		}
 
+		// A queue run supersedes every manual attempt based on the prior queue run.
+		record.HistoryRetryBaseAttempt = null;
 		// A crash or a legacy failure may have occurred after the provider accepted a post.
 		// Without a durable receipt, automatically replaying that operation is unsafe.
 		if (record.Status == ScheduledPostStatus.Processing
