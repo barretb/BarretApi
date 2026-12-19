@@ -134,6 +134,8 @@ builder.Services.AddSingleton<IImageDownloadService>(sp =>
 	sp.GetRequiredService<ImageDownloadService>());
 builder.Services.AddSingleton<IBlogPostPromotionRepository, AzureTableBlogPostPromotionRepository>();
 builder.Services.AddSingleton<IScheduledSocialPostRepository, AzureTableScheduledSocialPostRepository>();
+builder.Services.AddSingleton<IPostHistoryRepository, AzureTablePostHistoryRepository>();
+builder.Services.AddSingleton<PostHistoryWriter>();
 builder.Services.AddSingleton<IScheduledPostImageStore, AzureBlobScheduledPostImageStore>();
 builder.Services.AddSingleton<ITipOfDayRepository, AzureTableTipOfDayRepository>();
 builder.Services.AddSingleton(TimeProvider.System);

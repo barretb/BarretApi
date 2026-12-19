@@ -42,6 +42,7 @@ public sealed class TipOfDayService(
 		var selectedTip = eligibleTips[Random.Shared.Next(eligibleTips.Count)];
 		var post = new SocialPost
 		{
+			Source = "tip-of-day",
 			Text = BuildPostText(selectedTip, command.Leader),
 			TargetPlatforms = command.Platforms
 		};

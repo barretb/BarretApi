@@ -42,6 +42,7 @@ public class SignboardPostService(
 
 		var socialPost = new SocialPost
 		{
+			Source = "signboard",
 			Text = resolvedCaption,
 			Hashtags = hashtags,
 			Images =

@@ -72,6 +72,7 @@ public class NasaGibsPostService(
 
 		var socialPost = new SocialPost
 		{
+			Source = "satellite",
 			Text = postText,
 			Hashtags = ["#satellite", "#NASA", "#EarthObservation"],
 			Images =

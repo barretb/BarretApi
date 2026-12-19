@@ -12,6 +12,7 @@ for long posts and automated blog promotion from an RSS feed.
 - [API Endpoints](#api-endpoints)
   - [POST /api/social-posts — Create Social Post (JSON)](#post-apisocial-posts--create-social-post-json)
   - [POST /api/social-posts/upload — Create Social Post (Multipart Upload)](#post-apisocial-postsupload--create-social-post-multipart-upload)
+  - [Centralized posting history](#centralized-posting-history)
   - [Scheduled Post Management](#scheduled-post-management)
   - [POST /api/social-posts/scheduled/process — Process Due Scheduled Posts](#post-apisocial-postsscheduledprocess--process-due-scheduled-posts)
   - [POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion](#post-apisocial-postsrss-promotion--trigger-rss-blog-promotion)
@@ -461,6 +462,93 @@ When `scheduledFor` is provided and is in the future, the response indicates the
 - Alt texts must not be blank and must not exceed 1,500 characters.
 
 ---
+
+### Centralized posting history
+
+BarretApi records each publishing attempt from the API, one-off queue, and
+recurring jobs. Use the following read-only routes with the `X-Api-Key` header.
+
+| Method | Route | Result |
+| --- | --- | --- |
+| GET | `/api/social-posts/history` | Attempts, newest first. |
+| GET | `/api/social-posts/history/{id}` | One `post`, or 404 if unknown. |
+
+For example, find recent partial deliveries that targeted Mastodon.
+
+```bash
+curl -G -H "X-Api-Key: $BARRET_API_KEY" \
+  -d status=Partial -d platform=mastodon -d pageSize=10 \
+  https://api.barretblake.com/api/social-posts/history
+```
+
+An example response follows. A platform filter selects whole attempts so the
+results still show which other platforms succeeded.
+
+```json
+{
+  "posts": [
+    {
+      "id": "2516035550000000000-123456789012345678901234567890ab",
+      "attemptedAtUtc": "2026-12-19T14:00:01Z",
+      "completedAtUtc": "2026-12-19T14:00:04Z",
+      "kind": "Automated",
+      "source": "tip-of-day",
+      "job": {
+        "name": "daily-tip",
+        "runId": "run-example",
+        "trigger": "Scheduled",
+        "attempt": 1
+      },
+      "text": "Use small batches.",
+      "hashtags": [],
+      "imageCount": 0,
+      "status": "Partial",
+      "results": [
+        {
+          "platform": "bluesky",
+          "success": true,
+          "postId": "example",
+          "postUrl": "https://example.com/post/1",
+          "publishedText": "Use small batches."
+        },
+        {
+          "platform": "mastodon",
+          "success": false,
+          "errorCode": "RATE_LIMITED"
+        }
+      ]
+    }
+  ],
+  "continuationToken": null
+}
+```
+
+| Optional query parameter | Meaning |
+| --- | --- |
+| `kind` | `Immediate`, `Scheduled` (one-off queue), or `Automated` (job). |
+| `source` | Content type listed below. |
+| `status` | Overall outcome of `Succeeded`, `Partial`, or `Failed`. |
+| `platform` | `bluesky`, `mastodon`, or `linkedin`. |
+| `jobName`, `scheduledPostId` | Recurring job or one-off post identifier. |
+| `from`, `to` | Inclusive ISO 8601 attempt start times in UTC. |
+| `pageSize`, `continuationToken` | Default 25, range 1–100. |
+
+Sources include `post`, `upload`, `thread`, `rss-promotion`, `rss-reminder`,
+`rss-random`, `tip-of-day`, `nasa-apod`, `satellite`, and `signboard`. Repeat
+the same filters with each returned `continuationToken` until it is null.
+
+Thread results include individual `segments`. Scheduled retries have the same
+`scheduledPostId` and a new `scheduledAttempt`. Each attempt lists only its own
+delivery results. Queue management and retry decisions still use the original
+scheduled post record. Previews, queue creation, and job runs that produce no
+posts do not create history entries.
+
+History starts at deployment. The API creates the `socialposthistory` Azure
+table on first use in the existing scheduled post storage account, using its
+partition key. Records persist independently of job run retention. History
+stores post text and receipts but excludes image files, private blob names,
+raw exceptions, and provider error messages. A failed history write is logged
+and can leave a gap. It never triggers another publish.
 
 ### Scheduled Post Management
 

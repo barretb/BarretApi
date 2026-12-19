@@ -41,6 +41,7 @@ public class NasaApodPostService(
 
 		var socialPost = new SocialPost
 		{
+			Source = "nasa-apod",
 			Text = postText,
 			ImageUrls = imageUrl is not null
 				? [new ImageUrl { Url = imageUrl, AltText = apod.Explanation, MaxDownloadBytes = MaxApodDownloadBytes }]

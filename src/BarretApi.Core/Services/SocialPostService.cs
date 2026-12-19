@@ -13,8 +13,10 @@ public sealed class SocialPostService(
 	IHashtagService hashtagService,
 	ILogger<SocialPostService> logger,
 	IScheduledSocialPostRepository? scheduledSocialPostRepository = null,
-	IScheduledPostImageStore? scheduledPostImageStore = null)
+	IScheduledPostImageStore? scheduledPostImageStore = null,
+	PostHistoryWriter? history = null)
 {
+	private readonly PostHistoryWriter? _history = history;
 	private readonly IReadOnlyDictionary<string, ISocialPlatformClient> _clients =
 		platformClients.ToDictionary(c => c.PlatformName, StringComparer.OrdinalIgnoreCase);
 	private readonly ITextShorteningService _textShorteningService = textShorteningService;
@@ -129,6 +131,7 @@ public sealed class SocialPostService(
 		SocialThread thread,
 		CancellationToken cancellationToken = default)
 	{
+		var started = DateTimeOffset.UtcNow;
 		var correlationId = Guid.NewGuid().ToString("N");
 		using var scope = _logger.BeginScope(new Dictionary<string, object>
 		{
@@ -146,7 +149,13 @@ public sealed class SocialPostService(
 		var tasks = targetPlatforms.Select(client =>
 			PostThreadToPlatformAsync(client, thread, cancellationToken));
 
-		return await Task.WhenAll(tasks);
+		var results = await Task.WhenAll(tasks);
+		if (_history is not null)
+		{
+			await _history.RecordThreadAsync(thread, results, started);
+		}
+
+		return results;
 	}
 
 	private async Task<ThreadPostingResult> PostThreadToPlatformAsync(
@@ -219,6 +228,19 @@ public sealed class SocialPostService(
 	public async Task<IReadOnlyList<PlatformPostResult>> PostAsync(
 		SocialPost post,
 		CancellationToken cancellationToken = default)
+	{
+		var started = DateTimeOffset.UtcNow;
+		var results = await PublishAsync(post, cancellationToken);
+		if (_history is not null)
+		{
+			await _history.RecordAsync(post, results, started);
+		}
+
+		return results;
+	}
+
+	// The scheduled processor persists receipts individually and records the entire attempt together.
+	internal async Task<IReadOnlyList<PlatformPostResult>> PublishAsync(SocialPost post, CancellationToken cancellationToken)
 	{
 		var correlationId = Guid.NewGuid().ToString("N");
 		using var scope = _logger.BeginScope(new Dictionary<string, object>

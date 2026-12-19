@@ -234,6 +234,7 @@ public sealed class CreateSocialPostUploadEndpoint(SocialPostService postService
     {
         return new SocialPostModel
         {
+            Source = "upload",
             Text = req.Text ?? string.Empty,
             ScheduledForUtc = req.ScheduledFor?.ToUniversalTime(),
             TargetPlatforms = req.Platforms ?? [],

@@ -122,6 +122,7 @@ public sealed class BlogPromotionOrchestrator(
             var initialResults = await _socialPostService.PostAsync(
                 new SocialPost
                 {
+                    Source = "rss-promotion",
                     Text = BuildInitialPostText(entry, header),
                     Hashtags = entry.Tags,
                     ImageUrls = BuildImageUrls(entry),
@@ -188,6 +189,7 @@ public sealed class BlogPromotionOrchestrator(
                 var reminderResults = await _socialPostService.PostAsync(
                     new SocialPost
                     {
+                        Source = "rss-reminder",
                         Text = BuildReminderPostText(trackedRecord, header),
                         Hashtags = ResolveReminderTags(feedEntriesByIdentity, trackedRecord),
                         ImageUrls = ResolveReminderImageUrls(feedEntriesByIdentity, trackedRecord),

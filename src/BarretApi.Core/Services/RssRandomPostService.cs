@@ -94,6 +94,7 @@ public sealed class RssRandomPostService(
 
         return new SocialPost
         {
+            Source = "rss-random",
             Text = $"From the archives...\n\n{header}{entry.Title}\n{entry.CanonicalUrl}",
             Hashtags = hashtags,
             ImageUrls = BuildImageUrls(entry),

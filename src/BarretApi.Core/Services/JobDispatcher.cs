@@ -173,6 +173,7 @@ public sealed class JobDispatcher(
 
             try
             {
+                using var postingScope = new PostingJobScope(context, triggerType, attempt);
                 result = await handler.ExecuteAsync(context, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

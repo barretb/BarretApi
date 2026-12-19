@@ -2,6 +2,7 @@
 
 public sealed class SocialPost
 {
+	public string Source { get; init; } = "post";
 	public required string Text { get; init; }
 	public DateTimeOffset? ScheduledForUtc { get; init; }
 	public string? ScheduledPostId { get; init; }

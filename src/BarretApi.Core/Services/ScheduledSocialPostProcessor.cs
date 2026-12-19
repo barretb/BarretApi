@@ -12,7 +12,8 @@ public sealed class ScheduledSocialPostProcessor(
 	IScheduledPostImageStore scheduledPostImageStore,
 	IOptions<ScheduledSocialPostOptions> options,
 	ILogger<ScheduledSocialPostProcessor> logger,
-	IEmailNotificationService? emailNotificationService = null)
+	IEmailNotificationService? emailNotificationService = null,
+	PostHistoryWriter? history = null)
 	: IScheduledSocialPostProcessor
 {
 	private readonly IScheduledSocialPostRepository _scheduledSocialPostRepository = scheduledSocialPostRepository;
@@ -21,6 +22,7 @@ public sealed class ScheduledSocialPostProcessor(
 	private readonly ScheduledSocialPostOptions _options = options.Value;
 	private readonly ILogger<ScheduledSocialPostProcessor> _logger = logger;
 	private readonly IEmailNotificationService? _emailNotificationService = emailNotificationService;
+	private readonly PostHistoryWriter? _history = history;
 
 	public async Task<ScheduledPostProcessingSummary> ProcessDueAsync(
 		int? maxCount,
@@ -130,7 +132,25 @@ public sealed class ScheduledSocialPostProcessor(
 
 	private async Task ProcessClaimAsync(ScheduledSocialPostRecord record, CancellationToken cancellationToken)
 	{
+		var attempted = new List<PlatformPostResult>();
+		try
+		{
+			await DeliverClaimAsync(record, attempted, cancellationToken);
+		}
+		finally
+		{
+			if (_history is not null && attempted.Count > 0)
+			{
+				await _history.RecordScheduledAsync(record, attempted);
+			}
+		}
+	}
+
+	private async Task DeliverClaimAsync(ScheduledSocialPostRecord record, List<PlatformPostResult> attempted, CancellationToken cancellationToken)
+	{
 		var publishingStarted = false;
+		string? inFlight = null;
+		var remaining = new List<string>();
 		try
 		{
 			// Freeze defaults for legacy pending jobs before making any external changes.
@@ -139,7 +159,7 @@ public sealed class ScheduledSocialPostProcessor(
 				record.TargetPlatforms = _socialPostService.GetTargetPlatformNames([]);
 			}
 
-			var remaining = record.TargetPlatforms
+			remaining = record.TargetPlatforms
 				.Where(platform => !record.DeliveryResults.Any(result =>
 					result.Success && string.Equals(result.Platform, platform, StringComparison.OrdinalIgnoreCase)))
 				.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -150,8 +170,11 @@ public sealed class ScheduledSocialPostProcessor(
 				record.LeaseExpiresAtUtc = DateTimeOffset.UtcNow + ScheduledPostClaimPolicy.LeaseDuration;
 				await _scheduledSocialPostRepository.SaveClaimAsync(record, cancellationToken);
 				publishingStarted = true;
+				inFlight = platform;
 
 				var result = await PublishPlatformAsync(post!, platform, cancellationToken);
+				attempted.Add(result);
+				inFlight = null;
 				record.DeliveryResults.RemoveAll(r => string.Equals(r.Platform, platform, StringComparison.OrdinalIgnoreCase));
 				record.DeliveryResults.Add(WithoutExceptions(result));
 				await _scheduledSocialPostRepository.SaveClaimAsync(record, cancellationToken);
@@ -168,6 +191,16 @@ public sealed class ScheduledSocialPostProcessor(
 			_logger.LogError(ex, "Failed to process scheduled post {ScheduledPostId}", record.ScheduledPostId);
 			record.Status = publishingStarted ? ScheduledPostStatus.NeedsReview : ScheduledPostStatus.Failed;
 			record.LastErrorCode = publishingStarted ? "DELIVERY_UNCERTAIN" : "PREPARATION_FAILED";
+			foreach (var platform in remaining.Skip(attempted.Count))
+			{
+				attempted.Add(new PlatformPostResult
+				{
+					Platform = platform,
+					Success = false,
+					ErrorCode = platform == inFlight ? "DELIVERY_UNCERTAIN"
+						: publishingStarted ? "NOT_ATTEMPTED" : record.LastErrorCode
+				});
+			}
 			record.LastErrorMessage = publishingStarted
 				? "Delivery may have succeeded. Check provider posts before retrying."
 				: "Unable to prepare scheduled post images or delivery state.";
@@ -182,7 +215,7 @@ public sealed class ScheduledSocialPostProcessor(
 	{
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		timeout.CancelAfter(TimeSpan.FromMinutes(5));
-		var results = await _socialPostService.PostAsync(new SocialPost
+		var results = await _socialPostService.PublishAsync(new SocialPost
 		{
 			Text = post.Text,
 			Hashtags = post.Hashtags,

@@ -16,6 +16,7 @@ public sealed class ScheduledSocialPostProcessor_ProcessDueAsync_Tests
 	private readonly IScheduledPostImageStore _images = Substitute.For<IScheduledPostImageStore>();
 	private readonly ISocialPlatformClient _first = Client("bluesky");
 	private readonly ISocialPlatformClient _second = Client("mastodon");
+	private readonly List<PostHistoryDetails> _history = [];
 
 	[Fact]
 	public async Task RetriesOnlyFailedPlatform_GivenPartialSuccess()
@@ -32,6 +33,14 @@ public sealed class ScheduledSocialPostProcessor_ProcessDueAsync_Tests
 		firstRun.FailedCount.ShouldBe(1);
 		secondRun.SucceededCount.ShouldBe(1);
 		record.Status.ShouldBe(ScheduledPostStatus.Published);
+		_history.Count.ShouldBe(2);
+		_history[0].Kind.ShouldBe("Scheduled");
+		_history[0].Status.ShouldBe("Partial");
+		_history[0].Results.Count.ShouldBe(2);
+		_history[1].Status.ShouldBe("Succeeded");
+		_history[1].Results.Single().Platform.ShouldBe("mastodon");
+		_history[1].ScheduledAttempt.ShouldBe(2);
+		_history.ShouldAllBe(p => p.ScheduledPostId == record.ScheduledPostId);
 		await _first.Received(1).PostAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<UploadedImage>>(), Arg.Any<CancellationToken>());
 		await _second.Received(2).PostAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<UploadedImage>>(), Arg.Any<CancellationToken>());
 	}
@@ -50,6 +59,7 @@ public sealed class ScheduledSocialPostProcessor_ProcessDueAsync_Tests
 		summary.SucceededCount.ShouldBe(1);
 		broken.Status.ShouldBe(ScheduledPostStatus.Failed);
 		broken.LastErrorCode.ShouldBe("PREPARATION_FAILED");
+		_history.Single(p => p.ScheduledPostId == "broken").Results.ShouldAllBe(r => r.ErrorCode == "PREPARATION_FAILED");
 		healthy.Status.ShouldBe(ScheduledPostStatus.Published);
 	}
 
@@ -111,6 +121,10 @@ public sealed class ScheduledSocialPostProcessor_ProcessDueAsync_Tests
 		var result = await Processor().ProcessDueAsync(null);
 
 		result.FailedCount.ShouldBe(1);
+		var post = _history.ShouldHaveSingleItem();
+		post.Status.ShouldBe("Partial");
+		post.Results[0].Success.ShouldBeTrue();
+		post.Results[1].ErrorCode.ShouldBe("NOT_ATTEMPTED");
 		await _second.DidNotReceiveWithAnyArgs().PostAsync(default!, default!, default);
 	}
 
@@ -168,11 +182,14 @@ public sealed class ScheduledSocialPostProcessor_ProcessDueAsync_Tests
 
 	private ScheduledSocialPostProcessor Processor()
 	{
+		var repository = Substitute.For<IPostHistoryRepository>();
+		repository.AddAsync(Arg.Do<PostHistoryDetails>(_history.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+		var history = new PostHistoryWriter(repository, NullLogger<PostHistoryWriter>.Instance);
 		var service = new SocialPostService([_first, _second], new TextShorteningService(), new TextSplitterService(),
 			Substitute.For<IImageDownloadService>(), Substitute.For<IImageResizer>(), new HashtagService(),
-			NullLogger<SocialPostService>.Instance);
+			NullLogger<SocialPostService>.Instance, history: history);
 		return new ScheduledSocialPostProcessor(_repository, service, _images, Options.Create(new ScheduledSocialPostOptions()),
-			NullLogger<ScheduledSocialPostProcessor>.Instance);
+			NullLogger<ScheduledSocialPostProcessor>.Instance, history: history);
 	}
 
 	private static ISocialPlatformClient Client(string name)
