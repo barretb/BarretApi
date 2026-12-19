@@ -1,4 +1,4 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 
 namespace BarretApi.Core.Interfaces;
 
@@ -9,6 +9,10 @@ public interface IBlogPostPromotionRepository
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<BlogPostPromotionRecord>> GetAllAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryReserveAsync(
+        BlogPostPromotionRecord record,
         CancellationToken cancellationToken = default);
 
     Task UpsertAsync(

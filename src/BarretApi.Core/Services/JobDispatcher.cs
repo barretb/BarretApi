@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
@@ -171,10 +171,22 @@ public sealed class JobDispatcher(
         {
             run.AttemptCount = attempt;
 
+            using var postingScope = new PostingJobScope(run, maxAttempts,
+                (number, ct) => DelayBeforeRetryAsync(job, number, ct),
+                ct => ReservePublicationAsync(job, triggerType, ct));
             try
             {
-                using var postingScope = new PostingJobScope(context, triggerType, attempt);
                 result = await handler.ExecuteAsync(context, cancellationToken);
+            }
+            catch (PublicationClaimLostException)
+            {
+                // Another worker owns the job. Do not overwrite its claim or schedule.
+                run.Status = JobRunStatus.Aborted;
+                run.ErrorMessage = "Job claim lost before publishing.";
+                run.CompletedAtUtc = _timeProvider.GetUtcNow();
+                run.DurationMs = stopwatch.ElapsedMilliseconds;
+                await _runRepository.AddAsync(run, CancellationToken.None);
+                return run;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -186,7 +198,9 @@ public sealed class JobDispatcher(
                 result = JobExecutionResult.Fail(ex.Message);
             }
 
-            if (result.Success)
+            // Once publishing starts, only the delivery loop may retry. Re-entering
+            // the handler could select new content or repeat successful deliveries.
+            if (result.Success || postingScope.PublishingStarted)
             {
                 break;
             }
@@ -223,6 +237,34 @@ public sealed class JobDispatcher(
         }
 
         return run;
+    }
+
+    private sealed class PublicationClaimLostException : Exception;
+
+    private async Task ReservePublicationAsync(ScheduledJobRecord job, JobTriggerType trigger, CancellationToken ct)
+    {
+        if (trigger != JobTriggerType.Scheduled)
+        {
+            return;
+        }
+
+        // Consume this occurrence under the claim's ETag before a provider can
+        // accept a post. A restart during backoff must not replay the same slot.
+        var now = _timeProvider.GetUtcNow();
+        var previous = job.NextRunUtc;
+        job.NextRunUtc = ComputeNextRun(job, now);
+        try
+        {
+            if (!await _jobRepository.TryClaimAsync(job, now, ct))
+            {
+                throw new PublicationClaimLostException();
+            }
+        }
+        catch
+        {
+            job.NextRunUtc = previous;
+            throw;
+        }
     }
 
     /// <summary>
@@ -310,9 +352,7 @@ public sealed class JobDispatcher(
         job.LastRunDurationMs = run.DurationMs;
         job.UpdatedAtUtc = completedAt;
 
-        // A partial success is still `Succeeded` (so it is never retried), but it is not
-        // a clean run — it must keep climbing the failure count rather than resetting it,
-        // or a job that fails on the same platform every day would look permanently healthy.
+        // A platform still failing after retries must remain visible in the failure count.
         if (status == JobRunStatus.Succeeded && !isPartialSuccess)
         {
             job.ConsecutiveFailureCount = 0;
@@ -349,9 +389,9 @@ public sealed class JobDispatcher(
         var delay = TimeSpan.FromSeconds(Math.Min(seconds, TimeSpan.FromMinutes(15).TotalSeconds));
 
         _logger.LogInformation(
-            "Retrying job {JobName} in {DelaySeconds}s after attempt {Attempt}.",
-            job.Name,
+            "Waiting {DelaySeconds}s before the next attempt for job {JobName} after attempt {Attempt}.",
             delay.TotalSeconds,
+            job.Name,
             attempt);
 
         await Task.Delay(delay, _timeProvider, cancellationToken);

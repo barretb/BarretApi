@@ -1,13 +1,9 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 
 namespace BarretApi.Core.Services.Jobs;
 
 /// <summary>
-/// Turns platform post results into a job outcome. Handlers have no per-platform
-/// idempotency, so retrying a run that already published to some platforms would
-/// duplicate that content. A run only fails — and is therefore retried — when
-/// nothing published anywhere; a partial publish is reported as a success whose
-/// summary names the platforms that still failed.
+/// Summarizes final receipts after any platform-specific delivery attempts.
 /// </summary>
 internal static class PlatformResultSummary
 {
@@ -33,14 +29,14 @@ internal static class PlatformResultSummary
 
         if (failures.Count == results.Count)
         {
-            return JobExecutionResult.Fail($"Failed to post \"{subject}\" — {failureDetail}", $"Posted \"{subject}\".");
+            return JobExecutionResult.Fail($"Failed to post \"{subject}\" — {failureDetail}", $"Failed to post \"{subject}\".");
         }
 
         var succeeded = results.Where(r => r.Success).ToList();
         var succeededPlatforms = string.Join(", ", succeeded.Select(r => r.Platform));
 
         return JobExecutionResult.PartialSuccess(
-            $"Posted \"{subject}\" to {succeededPlatforms}. Failed on {failureDetail}. Not retried to avoid duplicate posts on the platforms that already succeeded.",
+            $"Posted \"{subject}\" to {succeededPlatforms}. Failed on {failureDetail}.",
             failureDetail);
     }
 }

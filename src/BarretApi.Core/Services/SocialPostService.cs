@@ -229,50 +229,107 @@ public sealed class SocialPostService(
 		SocialPost post,
 		CancellationToken cancellationToken = default)
 	{
-		var started = DateTimeOffset.UtcNow;
-		var results = await PublishAsync(post, cancellationToken);
-		if (_history is not null)
+		var job = PostingJobScope.Current;
+		if (job is not null)
 		{
-			await _history.RecordAsync(post, results, started);
+			await job.BeginPublishingAsync(cancellationToken);
 		}
 
-		return results;
+		var publicationId = Guid.NewGuid().ToString("N");
+		using var scope = _logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = publicationId });
+		var plan = PreparePublication(post);
+		var pending = plan.Targets;
+		var attempt = job?.Details.Attempt ?? 1;
+		var unavailable = job is null ? [] : post.TargetPlatforms
+			.Except(pending.Select(t => t.Client.PlatformName), StringComparer.OrdinalIgnoreCase)
+			.Select(name => new PlatformPostResult { Platform = name, Success = false, ErrorCode = "PLATFORM_NOT_CONFIGURED" })
+			.ToList();
+
+		while (true)
+		{
+			if (job is not null)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+			}
+			var started = DateTimeOffset.UtcNow;
+			var results = await PublishBatchAsync(plan, pending, cancellationToken);
+			for (var i = 0; i < pending.Count; i++)
+			{
+				pending[i].Result = results[i];
+			}
+
+			if (_history is not null)
+			{
+				var details = job is null ? null : job.Details with { Attempt = attempt, PublicationId = publicationId };
+				if (attempt == job?.Details.Attempt && unavailable.Count > 0)
+				{
+					results = [.. results, .. unavailable];
+				}
+				await _history.RecordAsync(post, results, started, details);
+			}
+
+			if (job is null || attempt >= job.MaxAttempts)
+			{
+				break;
+			}
+
+			pending = pending.Where(t => AutomatedDeliveryPolicy.CanRetry(t.Result!)).ToList();
+			if (pending.Count == 0)
+			{
+				break;
+			}
+
+			_logger.LogInformation("Retrying publication {PublicationId} on {Platforms} only",
+				publicationId, string.Join(", ", pending.Select(t => t.Client.PlatformName)));
+			await job.WaitForRetryAsync(attempt, cancellationToken);
+			attempt++;
+		}
+
+		return [.. plan.Targets.Select(t => t.Result!), .. unavailable];
 	}
 
-	// The scheduled processor persists receipts individually and records the entire attempt together.
+	// One-off scheduled posts have their own durable receipt and retry policy.
 	internal async Task<IReadOnlyList<PlatformPostResult>> PublishAsync(SocialPost post, CancellationToken cancellationToken)
 	{
-		var correlationId = Guid.NewGuid().ToString("N");
-		using var scope = _logger.BeginScope(new Dictionary<string, object>
-		{
-			["CorrelationId"] = correlationId
-		});
+		var plan = PreparePublication(post);
+		return await PublishBatchAsync(plan, plan.Targets, cancellationToken);
+	}
 
-		var targetPlatforms = ResolveTargetPlatforms(post.TargetPlatforms);
+	private sealed class DeliveryTarget(ISocialPlatformClient client)
+	{
+		public ISocialPlatformClient Client { get; } = client;
+		public PlatformConfiguration? Configuration { get; set; }
+		public IReadOnlyList<string>? Segments { get; set; }
+		public PlatformPostResult? Result { get; set; }
+	}
 
-		_logger.LogInformation(
-			"Posting to {PlatformCount} platform(s): {Platforms}",
-			targetPlatforms.Count,
-			string.Join(", ", targetPlatforms.Select(c => c.PlatformName)));
+	private sealed record Publication(SocialPost Post, string Text, List<DeliveryTarget> Targets, List<ImageData> Images);
 
-		var hashtagResult = _hashtagService.ProcessHashtags(post.Text, post.Hashtags);
-		var textWithHashtags = hashtagResult.FinalText;
+	private Publication PreparePublication(SocialPost post)
+	{
+		var targets = ResolveTargetPlatforms(post.TargetPlatforms).Select(client => new DeliveryTarget(client)).ToList();
+		var text = _hashtagService.ProcessHashtags(post.Text, post.Hashtags).FinalText;
+		return new Publication(post, text, targets, [.. post.Images]);
+	}
 
-		_logger.LogInformation(
-			"Processed {HashtagCount} hashtags for post",
-			hashtagResult.AllHashtags.Count);
-
-		IReadOnlyList<ImageData> allImages;
+	private async Task<IReadOnlyList<PlatformPostResult>> PublishBatchAsync(
+		Publication plan, IReadOnlyList<DeliveryTarget> pending, CancellationToken ct)
+	{
 		try
 		{
-			allImages = await ResolveImagesAsync(post, cancellationToken);
+			// Keep the exact bytes already fetched, even if a later download fails.
+			var downloaded = plan.Images.Count - plan.Post.Images.Count;
+			foreach (var url in plan.Post.ImageUrls.Skip(downloaded))
+			{
+				plan.Images.Add(await _imageDownloadService.DownloadAsync(url, ct));
+			}
 		}
 		catch (Exception ex)
 		{
-			_logger.LogError(ex, "Failed to download {ImageCount} image(s) from URLs", post.ImageUrls.Count);
-			return targetPlatforms.Select(client => new PlatformPostResult
+			_logger.LogError(ex, "Failed to download images for post");
+			return pending.Select(target => new PlatformPostResult
 			{
-				Platform = client.PlatformName,
+				Platform = target.Client.PlatformName,
 				Success = false,
 				ErrorMessage = $"Image download failed: {ex.Message}",
 				ErrorCode = "IMAGE_DOWNLOAD_FAILED",
@@ -280,38 +337,8 @@ public sealed class SocialPostService(
 			}).ToList();
 		}
 
-		_logger.LogInformation(
-			"Resolved {ImageCount} image(s) for post",
-			allImages.Count);
-
-		var tasks = targetPlatforms.Select(client =>
-			PostToPlatformAsync(client, textWithHashtags, allImages, post.AutoThread, cancellationToken));
-
-		var results = await Task.WhenAll(tasks);
-
-		var succeeded = results.Count(r => r.Success);
-		_logger.LogInformation(
-			"Post completed: {SuccessCount}/{TotalCount} platform(s) succeeded",
-			succeeded,
-			results.Length);
-
-		return results;
-	}
-
-	private async Task<IReadOnlyList<ImageData>> ResolveImagesAsync(
-		SocialPost post,
-		CancellationToken cancellationToken)
-	{
-		var images = new List<ImageData>(post.Images);
-
-		foreach (var imageUrl in post.ImageUrls)
-		{
-			_logger.LogInformation("Downloading image from URL: {Url}", imageUrl.Url);
-			var imageData = await _imageDownloadService.DownloadAsync(imageUrl, cancellationToken);
-			images.Add(imageData);
-		}
-
-		return images;
+		return await Task.WhenAll(pending.Select(target =>
+			PostToPlatformAsync(target, plan.Text, plan.Images, plan.Post.AutoThread, ct)));
 	}
 
 	public IReadOnlyList<string> GetTargetPlatformNames(IReadOnlyList<string> requestedPlatforms)
@@ -355,19 +382,20 @@ public sealed class SocialPostService(
 	}
 
 	private async Task<PlatformPostResult> PostToPlatformAsync(
-		ISocialPlatformClient client,
+		DeliveryTarget target,
 		string originalText,
 		IReadOnlyList<ImageData> images,
 		bool autoThread,
 		CancellationToken cancellationToken)
 	{
+		var client = target.Client;
 		try
 		{
 			_logger.LogInformation("Posting to {Platform}", client.PlatformName);
 
-			var config = await client.GetConfigurationAsync(cancellationToken);
+			var config = target.Configuration ??= await client.GetConfigurationAsync(cancellationToken);
 
-			var segments = PrepareText(originalText, autoThread, config.MaxCharacters);
+			var segments = target.Segments ??= PrepareText(originalText, autoThread, config.MaxCharacters);
 			if (segments.Count > 1)
 			{
 				return await PostAsAutoThreadAsync(client, segments, images, config, cancellationToken);
@@ -446,7 +474,7 @@ public sealed class SocialPostService(
 				Platform = client.PlatformName,
 				Success = false,
 				ErrorMessage = ex.Message,
-				ErrorCode = "UNKNOWN_ERROR",
+				ErrorCode = target.Configuration is null && PostingJobScope.Current is not null ? "CONFIGURATION_FAILED" : "UNKNOWN_ERROR",
 				Error = ex
 			};
 		}

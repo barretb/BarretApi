@@ -1,15 +1,17 @@
-namespace BarretApi.Core.Models;
+﻿namespace BarretApi.Core.Models;
 
 public enum PostAttemptStatus
 {
     NotAttempted = 0,
     Succeeded = 1,
-    Failed = 2
+    Failed = 2,
+    NeedsReview = 3
 }
 
 public sealed class BlogPostPromotionRecord
 {
     public required string EntryIdentity { get; init; }
+    public string? Version { get; init; }
     public required string CanonicalUrl { get; set; }
     public required string Title { get; set; }
     public required DateTimeOffset PublishedAtUtc { get; set; }

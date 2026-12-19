@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using Azure;
 using Azure.Data.Tables;
@@ -87,6 +87,28 @@ public sealed class AzureTableBlogPostPromotionRepository : IBlogPostPromotionRe
         return records;
     }
 
+    public async Task<bool> TryReserveAsync(BlogPostPromotionRecord record, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        var entity = MapModelToEntity(record);
+        try
+        {
+            if (record.Version is null)
+            {
+                await _tableClient.AddEntityAsync(entity, cancellationToken);
+            }
+            else
+            {
+                await _tableClient.UpdateEntityAsync(entity, new ETag(record.Version), TableUpdateMode.Replace, cancellationToken);
+            }
+            return true;
+        }
+        catch (RequestFailedException ex) when (ex.Status is 409 or 412)
+        {
+            return false;
+        }
+    }
+
     public async Task UpsertAsync(BlogPostPromotionRecord record, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -167,6 +189,7 @@ public sealed class AzureTableBlogPostPromotionRepository : IBlogPostPromotionRe
     {
         return new BlogPostPromotionRecord
         {
+            Version = entity.ETag.ToString(),
             EntryIdentity = entity.GetString("EntryIdentity") ?? string.Empty,
             CanonicalUrl = entity.GetString("CanonicalUrl") ?? string.Empty,
             Title = entity.GetString("Title") ?? string.Empty,

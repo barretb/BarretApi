@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -97,13 +97,12 @@ public sealed class BlogPromotionOrchestrator(
             }
 
             var existing = await _promotionRepository.GetByEntryIdentityAsync(entry.EntryIdentity, cancellationToken);
-            if (existing is not null && existing.InitialPostStatus == PostAttemptStatus.Succeeded)
+            if (existing?.InitialPostStatus is PostAttemptStatus.Succeeded or PostAttemptStatus.NeedsReview)
             {
                 summary.EntriesSkippedAlreadyPosted++;
                 continue;
             }
 
-            summary.NewPostsAttempted++;
             var initialRecord = existing ?? new BlogPostPromotionRecord
             {
                 EntryIdentity = entry.EntryIdentity,
@@ -119,6 +118,13 @@ public sealed class BlogPromotionOrchestrator(
             initialRecord.InitialPostAttemptedAtUtc = now;
             initialRecord.LastProcessedAtUtc = now;
 
+            if (!await TryReserveAsync(initialRecord, PromotionPhase.Initial, cancellationToken))
+            {
+                summary.EntriesSkippedAlreadyPosted++;
+                continue;
+            }
+
+            summary.NewPostsAttempted++;
             var initialResults = await _socialPostService.PostAsync(
                 new SocialPost
                 {
@@ -131,7 +137,7 @@ public sealed class BlogPromotionOrchestrator(
                 cancellationToken);
 
             var initialSucceeded = initialResults.Any(r => r.Success);
-            initialRecord.InitialPostStatus = initialSucceeded ? PostAttemptStatus.Succeeded : PostAttemptStatus.Failed;
+            initialRecord.InitialPostStatus = FinalStatus(initialResults);
             initialRecord.InitialPostSucceededAtUtc = initialSucceeded ? now : null;
             initialRecord.InitialPostResultCode = initialSucceeded ? "OK" : "INITIAL_POST_FAILED";
 
@@ -162,7 +168,7 @@ public sealed class BlogPromotionOrchestrator(
                     continue;
                 }
 
-                if (trackedRecord.ReminderPostStatus == PostAttemptStatus.Succeeded)
+                if (trackedRecord.ReminderPostStatus is PostAttemptStatus.Succeeded or PostAttemptStatus.NeedsReview)
                 {
                     continue;
                 }
@@ -182,10 +188,15 @@ public sealed class BlogPromotionOrchestrator(
                     continue;
                 }
 
-                summary.ReminderPostsAttempted++;
                 trackedRecord.ReminderPostAttemptedAtUtc = now;
                 trackedRecord.LastProcessedAtUtc = now;
 
+                if (!await TryReserveAsync(trackedRecord, PromotionPhase.Reminder, cancellationToken))
+                {
+                    continue;
+                }
+
+                summary.ReminderPostsAttempted++;
                 var reminderResults = await _socialPostService.PostAsync(
                     new SocialPost
                     {
@@ -198,7 +209,7 @@ public sealed class BlogPromotionOrchestrator(
                     cancellationToken);
 
                 var reminderSucceeded = reminderResults.Any(r => r.Success);
-                trackedRecord.ReminderPostStatus = reminderSucceeded ? PostAttemptStatus.Succeeded : PostAttemptStatus.Failed;
+                trackedRecord.ReminderPostStatus = FinalStatus(reminderResults);
                 trackedRecord.ReminderPostSucceededAtUtc = reminderSucceeded ? now : null;
                 trackedRecord.ReminderPostResultCode = reminderSucceeded ? "OK" : "REMINDER_POST_FAILED";
 
@@ -217,6 +228,36 @@ public sealed class BlogPromotionOrchestrator(
         await NotifyRunFailuresAsync(summary, cancellationToken);
 
         return summary;
+    }
+
+    // An interrupted publish must not make the next feed poll send the same entry again.
+    private async Task<bool> TryReserveAsync(BlogPostPromotionRecord record, PromotionPhase phase, CancellationToken ct)
+    {
+        if (PostingJobScope.Current is not { } job)
+        {
+            return true;
+        }
+
+        await job.BeginPublishingAsync(ct);
+        if (phase == PromotionPhase.Initial)
+        {
+            record.InitialPostStatus = PostAttemptStatus.NeedsReview;
+        }
+        else
+        {
+            record.ReminderPostStatus = PostAttemptStatus.NeedsReview;
+        }
+        return await _promotionRepository.TryReserveAsync(record, ct);
+    }
+
+    private static PostAttemptStatus FinalStatus(IReadOnlyList<PlatformPostResult> results)
+    {
+        if (results.Any(r => r.Success))
+        {
+            return PostAttemptStatus.Succeeded;
+        }
+        return PostingJobScope.Current is not null && results.Any(AutomatedDeliveryPolicy.RequiresReview)
+            ? PostAttemptStatus.NeedsReview : PostAttemptStatus.Failed;
     }
 
     private async Task NotifyRunFailuresAsync(

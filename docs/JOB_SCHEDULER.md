@@ -572,11 +572,32 @@ Schedules resolve against the job's `timeZoneId` using [Cronos](https://github.c
 - **Missed occurrences run late, exactly once.** After every run, the next run time is computed as the next cron occurrence **after the current moment** — not after the slot that was missed. If the app is down for three days, the job does not fire three times when it comes back; it fires once, on the next tick, and then resumes its normal schedule.
 - **Enabling a paused job, or editing its cron expression or time zone, recomputes `nextRunUtc` from now.** A job paused for a month does not fire immediately on resume — it picks up its schedule from the moment it is re-enabled or edited, exactly like the catch-up rule above.
 - **A manual run never touches the schedule.** `POST /api/jobs/{name}/run` leaves `nextRunUtc` exactly as it was, whether the manual run succeeds, fails, or is aborted. It also works on a disabled job, and returns `409` (not a second execution) if the job is already running.
-- **Retries share one run-history row.** `maxRetryCount` counts *retries*, not total attempts — the default of `2` means up to **three** executions per run: the initial attempt, then retries at `+30s` and `+60s` (base delay doubling each time). All three attempts are recorded as a single `JobRunRecord` with `attemptCount` reflecting how many were actually made. If any attempt succeeds, the run is `Succeeded` and no further attempts happen.
-- **Only a fully-failed run sends email.** A run that succeeds on retry never triggers a notification — only when every configured attempt fails is the run marked `Failed` and a notification sent through the existing `IEmailNotificationService`. These emails are **not currently rate-limited**: a job that is scheduled frequently and stays broken will send one email per failed run.
-- **A partial multi-platform publish is recorded as `Succeeded`, not retried, and does not email.** Handlers that post to several platforms (`tip-of-day`, `nasa-apod`, `satellite`, `rss-random`) have no per-platform idempotency, so if some platforms already succeeded, retrying the whole run would duplicate that content — for `tip-of-day`, a *different random tip* on each retry. When at least one platform succeeds and at least one fails, the run is `Succeeded` with `attemptCount: 1` (never retried) and no failure email is sent, but the failure is not silent: `errorMessage` (on the run) and `lastRunError` (on the job) name the platform(s) that failed and why, and `consecutiveFailureCount` still increments — it is **not** reset to zero the way a fully-clean run resets it. A run only fails (and is retried, and emails) when *every* platform fails or none were configured. Watch `lastRunError` and a climbing `consecutiveFailureCount` on an otherwise-`Succeeded` job as the signal that one platform is chronically broken.
-- **A stale claim recovers automatically.** A job is claimed with an ETag-conditional write when a run starts. If the process dies mid-run, the claim is left `Running` — but a claim older than `ClaimTimeoutMinutes` (default 30) is treated as stale and reclaimed on the next tick, so a killed process does not permanently wedge a job.
-- **Shutdown aborts in-flight work cleanly.** On app stop, an in-flight run is recorded as `Aborted`, its claim is released, and `nextRunUtc` is left unchanged (still in the past, since the run was due) — so the next startup's first tick catches it up.
+- **Retries share one run-history row.** The default `maxRetryCount` of 2 allows
+  up to three attempts. The delay starts at `retryBaseDelaySeconds` (default
+  30), doubles each time and is capped at 15 minutes. A failure before
+  publishing can retry the handler. Once delivery starts, each publication uses
+  the remaining attempts independently. `attemptCount` shows the highest attempt
+  number reached across all publications in the run.
+- **Automated posts retry individual platforms.** Rate limits and failures
+  before sending a post can be retried with the original content. Successful or
+  uncertain deliveries, partially posted threads and permanent post rejections
+  are excluded. See
+  [automated post retries](../README.md#automated-post-retries) for examples and
+  history queries.
+- **The scheduler sends a failure email for a final `Failed` result.** Tip,
+  APOD, satellite and random RSS jobs with mixed final results report
+  `Succeeded` with failure details and increment `consecutiveFailureCount`. RSS
+  promotion reports any remaining promotion errors as a failed run. A clean
+  recovery resets the count to zero.
+- **Claims protect scheduled occurrences.** A worker checks the job version
+  before starting and again when reserving the next slot before publishing. A
+  stale claim can be reclaimed when the job is due and `ClaimTimeoutMinutes`
+  (default 30) has passed.
+- **Shutdown interrupts retries.** A graceful shutdown records an interrupted
+  run as `Aborted`. Before publication the due slot remains eligible. Once
+  reserved, the slot is consumed even if delivery is interrupted. RSS entries
+  and reminders have separate reservations to prevent the next poll from
+  repeating uncertain deliveries.
 
 ## Configuration Table
 
@@ -616,10 +637,21 @@ Check, in order: is `JobScheduler:Enabled` set to `true`? Is Always On enabled o
 If `isEnabled` flips to `false` on its own and `lastRunStatus` is `Failed`, check `lastRunError` — this happens when the job's `jobType` is no longer a registered handler, or its `cronExpression`/`timeZoneId` no longer parses (e.g. a typo introduced by a `PUT` that somehow bypassed validation, or a handler removed in a later deploy). This only auto-disables on the **scheduled** path — a manual run (`POST /api/jobs/{name}/run`) of a misconfigured job records a `Failed` run and leaves `isEnabled` alone, so you can safely use a manual run to check whether a job still works after a deploy. Either way a failure notification email is sent. Re-enable the job after fixing the underlying `jobType` or schedule.
 
 **A job appears stuck with `isRunning: true`.**
-A stale claim (the process that held it died) clears itself automatically after `ClaimTimeoutMinutes` (default 30). If it has been longer than that and the job is still shown running, check the application logs for a claim-related warning; the next tick after the timeout reclaims it.
+A worker can reclaim a due job after `ClaimTimeoutMinutes` (default 30). For a
+job interrupted after reserving a publication, check `nextRunUtc` and posting
+history before starting another run.
 
 **No failure emails are arriving.**
-Confirm `Email:Enabled` is `true` and the SMTP settings are configured — email notifications no-op silently when disabled (see [Email Notifications](../README.md#email-notifications) in the README). Also remember only a **fully failed** run sends email; a run that succeeds on retry does not, and neither does a partial multi-platform publish (see below). These emails are **not currently rate-limited** — a job that is scheduled frequently and stays broken will send one email per failed run, not just once a day.
+Confirm `Email:Enabled` is `true` and SMTP is configured as described in
+[Email Notifications](../README.md#email-notifications). The scheduler emails
+once per failed run. Recovered runs and runs recorded as partial successes do
+not trigger scheduler emails.
 
 **A job reports success but one platform is missing posts.**
-This is expected behavior for a partial multi-platform publish, not a bug: `GET /api/jobs/{name}` shows `lastRunStatus: "Succeeded"` because retrying would re-post content that already went out on the platforms that worked (for `tip-of-day`, a *different random tip* every retry). The job is not silently healthy, though — check `lastRunError` on the job (or `errorMessage` on the individual run via `GET /api/jobs/{name}/runs`) for the failed platform and its error, and watch `consecutiveFailureCount`: it climbs on every partial run instead of resetting to `0`, so a chronically broken platform (e.g. an expired Mastodon token) shows a rising count even though the job never goes fully `Failed`. No email is sent for a partial success, so run history and `lastRunError` are the only signal — check them directly rather than waiting on a notification. Fix the credential/config for the failing platform, then run the job manually (`POST /api/jobs/{name}/run`) to confirm `lastRunError` clears and `consecutiveFailureCount` resets to `0`.
+Inspect `lastRunError` and `consecutiveFailureCount` on `GET /api/jobs/{name}`.
+Then check `GET /api/jobs/{name}/runs` and the
+[posting history](../README.md#centralized-posting-history) for final receipts
+by platform. A partial result can mean one account still needs attention, such
+as an expired credential. Check remote posts before any manual resend.
+Triggering the whole job again can duplicate successful deliveries or select
+different content.

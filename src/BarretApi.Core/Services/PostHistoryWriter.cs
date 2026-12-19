@@ -23,9 +23,10 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 			record.ImageUrls.Count + record.UploadedImages.Count, record.AttemptCount);
 	}
 
-	internal Task RecordAsync(SocialPost post, IReadOnlyList<PlatformPostResult> results, DateTimeOffset started)
+	internal Task RecordAsync(SocialPost post, IReadOnlyList<PlatformPostResult> results, DateTimeOffset started,
+		PostingJobDetails? delivery = null)
 	{
-		return WriteAsync(post, results, started, post.Images.Count + post.ImageUrls.Count, null);
+		return WriteAsync(post, results, started, post.Images.Count + post.ImageUrls.Count, null, delivery);
 	}
 
 	internal Task RecordThreadAsync(SocialThread thread, IReadOnlyList<ThreadPostingResult> results, DateTimeOffset started)
@@ -50,13 +51,16 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 	}
 
 	private async Task WriteAsync(SocialPost post, IReadOnlyList<PlatformPostResult> results,
-		DateTimeOffset started, int imageCount, int? scheduledAttempt)
+		DateTimeOffset started, int imageCount, int? scheduledAttempt, PostingJobDetails? delivery = null)
 	{
 		var id = $"{DateTimeOffset.MaxValue.Ticks - started.UtcTicks:D19}-{Guid.NewGuid():N}";
 		try
 		{
-			var job = PostingJobScope.Current;
-			var missing = post.TargetPlatforms.Except(results.Select(r => r.Platform), StringComparer.OrdinalIgnoreCase);
+			var job = delivery ?? PostingJobScope.Current?.Details;
+			// Automated batches already include all their outcomes, including unavailable targets.
+			var missing = delivery is not null
+				? []
+				: post.TargetPlatforms.Except(results.Select(r => r.Platform), StringComparer.OrdinalIgnoreCase);
 			var deliveries = results.Select(ToDelivery).ToList();
 			deliveries.AddRange(missing.Select(platform => new PostDeliveryDetails
 			{

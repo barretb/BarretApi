@@ -13,6 +13,7 @@ for long posts and automated blog promotion from an RSS feed.
   - [POST /api/social-posts — Create Social Post (JSON)](#post-apisocial-posts--create-social-post-json)
   - [POST /api/social-posts/upload — Create Social Post (Multipart Upload)](#post-apisocial-postsupload--create-social-post-multipart-upload)
   - [Centralized posting history](#centralized-posting-history)
+  - [Automated post retries](#automated-post-retries)
   - [Scheduled Post Management](#scheduled-post-management)
   - [POST /api/social-posts/scheduled/process — Process Due Scheduled Posts](#post-apisocial-postsscheduledprocess--process-due-scheduled-posts)
   - [POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion](#post-apisocial-postsrss-promotion--trigger-rss-blog-promotion)
@@ -496,6 +497,7 @@ results still show which other platforms succeeded.
       "job": {
         "name": "daily-tip",
         "runId": "run-example",
+        "publicationId": "a026ba9158094738817add84ab8a04af",
         "trigger": "Scheduled",
         "attempt": 1
       },
@@ -549,6 +551,36 @@ partition key. Records persist independently of job run retention. History
 stores post text and receipts but excludes image files, private blob names,
 raw exceptions, and provider error messages. A failed history write is logged
 and can leave a gap. It never triggers another publish.
+
+### Automated post retries
+
+Recurring jobs, including manual runs of those jobs, automatically retry
+individual platforms. In the example above, only Mastodon gets another
+attempt. The job reuses the selected tip, article or NASA image, the text
+prepared for each platform, and any downloaded image bytes. RSS entries
+and reminders each have their own delivery results.
+
+Use the existing [job settings](docs/JOB_SCHEDULER.md) to control retries.
+With `maxRetryCount` set to 2 and `retryBaseDelaySeconds` set to 30, the job
+waits 30 seconds before the first retry and 60 before the second. Set
+`maxRetryCount` to 0 to disable retries. Immediate API requests and the
+one-off scheduled queue keep their existing behavior.
+
+- Rate limits, configuration lookup failures and image download or upload
+  failures can be retried. Authentication and validation rejections stop.
+- A success, post ID, URL or published thread segment prevents replay.
+  Check the provider before resending after timeouts or other uncertain
+  outcomes. Manually running the job starts a new publication.
+- Retries run in memory. The scheduler reserves the occurrence before
+  sending, so restarting can interrupt retries without replaying the slot.
+  Automated RSS promotions also reserve each entry and reminder in storage.
+  Later polls skip interrupted or uncertain deliveries and posts that
+  reached at least one platform. Confirmed total failures remain eligible.
+
+Use `GET /api/social-posts/history?kind=Automated&jobName=daily-tip` with
+your job name. Group attempts by `job.runId` and `job.publicationId`, then
+read the latest result for each platform in `job.attempt` order. A retry
+lists only the platforms attempted in that round.
 
 ### Scheduled Post Management
 

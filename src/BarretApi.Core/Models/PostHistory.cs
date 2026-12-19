@@ -36,7 +36,10 @@ public sealed record PostHistoryDetails
 	public required IReadOnlyList<PostDeliveryDetails> Results { get; init; }
 }
 
-public sealed record PostingJobDetails(string Name, string RunId, string Trigger, int Attempt);
+public sealed record PostingJobDetails(string Name, string RunId, string Trigger, int Attempt)
+{
+	public string? PublicationId { get; init; }
+}
 
 public sealed record PostDeliveryDetails
 {
