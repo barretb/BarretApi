@@ -1099,7 +1099,8 @@ POST /api/social-posts/nasa-apod
 - **Image APOD**: Downloads the image from NASA's hdurl field (url now points to the article), uses the APOD `explanation` field as alt text, attaches the image to the post. The HD image URL is included in the post text.
 - **Video APOD**: Treats both video and iframe entries as video. Uses the thumbnail or featured image if available; otherwise posts text-only with the APOD article URL.
 - **Copyright**: HTML in titles, explanations, and credits is converted to plain text. If the APOD has a copyright holder, a `Credit: {holder}` line is appended to the post text.
-- **Image Resizing**: Images are automatically resized to fit each platform's limits using a quality-first strategy (JPEG quality 85→45), falling back to dimension reduction if needed.
+- APOD images and video thumbnails can be up to 16 MiB before resizing. Other URL downloads retain their 1 MiB limit. Both limits apply even when a server omits the content length.
+- BarretApi prepares a separate JPEG for each platform, respecting the upload byte limit and Mastodon’s advertised pixel limit. It keeps the original JPEG when it fits. Otherwise it adjusts JPEG quality and dimensions as needed. The response sets `imageResized` to `true` if a platform received a converted or resized image.
 
 #### Status Codes
 

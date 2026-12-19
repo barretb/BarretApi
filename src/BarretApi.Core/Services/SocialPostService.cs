@@ -168,8 +168,7 @@ public sealed class SocialPostService(
 				var allImages = new List<ImageData>(segment.Images);
 				foreach (var imageUrl in segment.ImageUrls)
 				{
-					var imageData = await _imageDownloadService.DownloadAsync(
-						imageUrl.Url, imageUrl.AltText, cancellationToken);
+					var imageData = await _imageDownloadService.DownloadAsync(imageUrl, cancellationToken);
 					allImages.Add(imageData);
 				}
 
@@ -286,10 +285,7 @@ public sealed class SocialPostService(
 		foreach (var imageUrl in post.ImageUrls)
 		{
 			_logger.LogInformation("Downloading image from URL: {Url}", imageUrl.Url);
-			var imageData = await _imageDownloadService.DownloadAsync(
-				imageUrl.Url,
-				imageUrl.AltText,
-				cancellationToken);
+			var imageData = await _imageDownloadService.DownloadAsync(imageUrl, cancellationToken);
 			images.Add(imageData);
 		}
 
@@ -368,12 +364,14 @@ public sealed class SocialPostService(
 			}
 
 			var uploadedImages = new List<UploadedImage>();
+			var imageResized = false;
 
 			try
 			{
 				foreach (var imageData in images)
 				{
 					var preparedImage = PrepareImageForPlatform(imageData, config);
+					imageResized |= !ReferenceEquals(preparedImage, imageData);
 					_logger.LogDebug(
 						"Uploading image {FileName} ({ContentType}, {Size} bytes) to {Platform}",
 						preparedImage.FileName,
@@ -415,7 +413,7 @@ public sealed class SocialPostService(
 					result.ErrorMessage);
 			}
 
-			return result with { PublishedText = textToPost };
+			return result with { PublishedText = textToPost, ImageResized = imageResized };
 		}
 		catch (Exception ex)
 		{
@@ -500,7 +498,7 @@ public sealed class SocialPostService(
 
 	private ImageData PrepareImageForPlatform(ImageData image, PlatformConfiguration config)
 	{
-		var resizedBytes = _imageResizer.ResizeToFit(image.Content, config.MaxImageSizeBytes);
+		var resizedBytes = _imageResizer.ResizeToFit(image.Content, config.MaxImageSizeBytes, config.MaxImagePixels);
 
 		if (ReferenceEquals(resizedBytes, image.Content))
 		{

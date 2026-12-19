@@ -1,4 +1,4 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 
 namespace BarretApi.Core.Interfaces;
 
@@ -7,15 +7,13 @@ namespace BarretApi.Core.Interfaces;
 /// </summary>
 public interface IImageDownloadService
 {
-    /// <summary>
-    /// Downloads an image from the specified URL with Content-Type validation and size limits.
-    /// </summary>
-    /// <param name="imageUrl">The URL to download the image from.</param>
-    /// <param name="altText">The alt text to associate with the downloaded image.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The downloaded image as <see cref="ImageData"/>.</returns>
-    Task<ImageData> DownloadAsync(
-        string imageUrl,
-        string altText,
-        CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Downloads an image from the specified URL with Content-Type validation and size limits.
+	/// </summary>
+	/// <param name="image">The source URL, alt text, and download limit.</param>
+	/// <param name="cancellationToken">Cancellation token.</param>
+	/// <returns>The downloaded image as <see cref="ImageData"/>.</returns>
+	Task<ImageData> DownloadAsync(
+		ImageUrl image,
+		CancellationToken cancellationToken = default);
 }

@@ -1,15 +1,15 @@
-namespace BarretApi.Core.Models;
+﻿namespace BarretApi.Core.Models;
 
 public sealed class SocialPost
 {
-    public required string Text { get; init; }
-    public DateTimeOffset? ScheduledForUtc { get; init; }
-    public string? ScheduledPostId { get; init; }
-    public IReadOnlyList<string> Hashtags { get; init; } = [];
-    public IReadOnlyList<ImageData> Images { get; init; } = [];
-    public IReadOnlyList<ImageUrl> ImageUrls { get; init; } = [];
-    public IReadOnlyList<string> TargetPlatforms { get; init; } = [];
-    public bool AutoThread { get; init; }
+	public required string Text { get; init; }
+	public DateTimeOffset? ScheduledForUtc { get; init; }
+	public string? ScheduledPostId { get; init; }
+	public IReadOnlyList<string> Hashtags { get; init; } = [];
+	public IReadOnlyList<ImageData> Images { get; init; } = [];
+	public IReadOnlyList<ImageUrl> ImageUrls { get; init; } = [];
+	public IReadOnlyList<string> TargetPlatforms { get; init; } = [];
+	public bool AutoThread { get; init; }
 }
 
 /// <summary>
@@ -17,6 +17,10 @@ public sealed class SocialPost
 /// </summary>
 public sealed class ImageUrl
 {
-    public required string Url { get; init; }
-    public required string AltText { get; init; }
+	public required string Url { get; init; }
+	public required string AltText { get; init; }
+
+	// Only application code can opt into a larger source image before per-platform resizing.
+	[System.Text.Json.Serialization.JsonIgnore]
+	public int MaxDownloadBytes { get; internal init; } = 1_048_576;
 }

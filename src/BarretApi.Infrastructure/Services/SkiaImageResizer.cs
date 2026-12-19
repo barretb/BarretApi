@@ -1,4 +1,4 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using SkiaSharp;
 
 namespace BarretApi.Infrastructure.Services;
@@ -9,82 +9,93 @@ namespace BarretApi.Infrastructure.Services;
 /// </summary>
 public sealed class SkiaImageResizer : IImageResizer
 {
-    private static readonly int[] QualitySteps = [85, 75, 65, 55, 45];
+	private const long MaxDecodePixels = 64_000_000;
+	private static readonly int[] QualitySteps = [85, 75, 65, 55, 45];
 
-    public byte[] ResizeToFit(byte[] imageBytes, long maxBytes)
-    {
-        ArgumentNullException.ThrowIfNull(imageBytes);
+	public byte[] ResizeToFit(byte[] imageBytes, long maxBytes, long? maxPixels = null)
+	{
+		ArgumentNullException.ThrowIfNull(imageBytes);
 
-        if (imageBytes.Length == 0)
-        {
-            throw new ArgumentException("Image bytes cannot be empty.", nameof(imageBytes));
-        }
+		if (imageBytes.Length == 0)
+		{
+			throw new ArgumentException("Image bytes cannot be empty.", nameof(imageBytes));
+		}
 
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
 
-        if (imageBytes.Length <= maxBytes && IsJpeg(imageBytes))
-        {
-            return imageBytes;
-        }
+		using var codec = SKCodec.Create(new MemoryStream(imageBytes))
+			?? throw new InvalidOperationException("Failed to read image dimensions.");
+		var pixels = (long)codec.Info.Width * codec.Info.Height;
+		var pixelLimit = maxPixels is > 0 ? maxPixels.Value : long.MaxValue;
+		if (imageBytes.Length <= maxBytes && pixels <= pixelLimit && codec.EncodedFormat == SKEncodedImageFormat.Jpeg)
+		{
+			return imageBytes;
+		}
 
-        using var original = SKBitmap.Decode(imageBytes)
-            ?? throw new InvalidOperationException("Failed to decode image.");
+		using var original = Decode(codec, pixels, pixelLimit);
+		var decodedPixels = (long)original.Width * original.Height;
+		if (decodedPixels <= pixelLimit && TryEncode(original, maxBytes) is { } encoded)
+		{
+			return encoded;
+		}
 
-        // If already under limit but not JPEG, encode as JPEG at highest quality
-        if (imageBytes.Length <= maxBytes)
-        {
-            return EncodeBitmap(original, QualitySteps[0]);
-        }
+		return ResizeAndEncode(original, maxBytes, pixelLimit);
+	}
 
-        foreach (var quality in QualitySteps)
-        {
-            var encoded = EncodeBitmap(original, quality);
-            if (encoded.Length <= maxBytes)
-            {
-                return encoded;
-            }
-        }
+	private static SKBitmap Decode(SKCodec codec, long pixels, long pixelLimit)
+	{
+		// Decode large JPEGs at a smaller native resolution before allocating a full bitmap.
+		var scale = Math.Min(1, Math.Sqrt((double)Math.Min(pixelLimit, MaxDecodePixels) / pixels));
+		var size = codec.GetScaledDimensions((float)scale);
+		if ((long)size.Width * size.Height > MaxDecodePixels)
+		{
+			throw new InvalidOperationException("Image is too large to decode safely.");
+		}
 
-        var scale = 0.9f;
-        while (scale >= 0.1f)
-        {
-            var newWidth = (int)(original.Width * scale);
-            var newHeight = (int)(original.Height * scale);
-            var info = new SKImageInfo(newWidth, newHeight);
+		return SKBitmap.Decode(codec, new SKImageInfo(size.Width, size.Height))
+			?? throw new InvalidOperationException("Failed to decode image.");
+	}
 
-            using var resized = original.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
-            if (resized is null)
-            {
-                break;
-            }
+	private static byte[] ResizeAndEncode(SKBitmap original, long maxBytes, long pixelLimit)
+	{
+		// Some codecs round to a supported scale or only decode at full size.
+		var decodedPixels = (long)original.Width * original.Height;
+		var initialScale = Math.Min(0.9, Math.Sqrt((double)pixelLimit / decodedPixels));
+		for (var step = 9; step >= 1; step--)
+		{
+			var scale = initialScale * step / 9;
+			var newWidth = Math.Max(1, (int)(original.Width * scale));
+			var newHeight = Math.Max(1, (int)(original.Height * scale));
+			var info = new SKImageInfo(newWidth, newHeight);
 
-            foreach (var quality in QualitySteps)
-            {
-                var encoded = EncodeBitmap(resized, quality);
-                if (encoded.Length <= maxBytes)
-                {
-                    return encoded;
-                }
-            }
+			using var resized = original.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+			if (resized is null)
+			{
+				break;
+			}
 
-            scale -= 0.1f;
-        }
+			if ((long)newWidth * newHeight <= pixelLimit && TryEncode(resized, maxBytes) is { } result)
+			{
+				return result;
+			}
+		}
 
-        throw new InvalidOperationException(
-            $"Cannot resize image to fit within {maxBytes} bytes.");
-    }
+		throw new InvalidOperationException(
+			$"Cannot resize image to fit within {maxBytes} bytes.");
+	}
 
-    private static byte[] EncodeBitmap(SKBitmap bitmap, int quality)
-    {
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, quality);
-        return data.ToArray();
-    }
+	private static byte[]? TryEncode(SKBitmap bitmap, long maxBytes)
+	{
+		using var image = SKImage.FromBitmap(bitmap);
+		foreach (var quality in QualitySteps)
+		{
+			using var data = image.Encode(SKEncodedImageFormat.Jpeg, quality);
+			if (data.Size <= maxBytes)
+			{
+				return data.ToArray();
+			}
+		}
 
-    private static bool IsJpeg(byte[] imageBytes)
-    {
-        return imageBytes.Length >= 2
-            && imageBytes[0] == 0xFF
-            && imageBytes[1] == 0xD8;
-    }
+		return null;
+	}
 }

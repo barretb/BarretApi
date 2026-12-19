@@ -1,87 +1,89 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using Microsoft.Extensions.Logging;
 
 namespace BarretApi.Core.Services;
 
 public class NasaApodPostService(
-    INasaApodClient nasaApodClient,
-    SocialPostService socialPostService,
-    IImageResizer imageResizer,
-    ILogger<NasaApodPostService> logger,
-    IEmailNotificationService? emailNotificationService = null)
-    : INasaApodPostService
+	INasaApodClient nasaApodClient,
+	SocialPostService socialPostService,
+	IImageResizer imageResizer,
+	ILogger<NasaApodPostService> logger,
+	IEmailNotificationService? emailNotificationService = null)
+	: INasaApodPostService
 {
-    private readonly INasaApodClient _nasaApodClient = nasaApodClient;
-    private readonly SocialPostService _socialPostService = socialPostService;
-    private readonly IImageResizer _imageResizer = imageResizer;
-    private readonly ILogger<NasaApodPostService> _logger = logger;
-    private readonly IEmailNotificationService? _emailNotificationService = emailNotificationService;
+	private const int MaxApodDownloadBytes = 16 * 1024 * 1024;
 
-    public virtual async Task<ApodPostResult> PostAsync(
-        DateOnly? date,
-        IReadOnlyList<string> platforms,
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogInformation("Fetching NASA APOD for date {Date}", date?.ToString("yyyy-MM-dd") ?? "today");
+	private readonly INasaApodClient _nasaApodClient = nasaApodClient;
+	private readonly SocialPostService _socialPostService = socialPostService;
+	private readonly IImageResizer _imageResizer = imageResizer;
+	private readonly ILogger<NasaApodPostService> _logger = logger;
+	private readonly IEmailNotificationService? _emailNotificationService = emailNotificationService;
 
-        var apod = await _nasaApodClient.GetApodAsync(date, cancellationToken);
+	public virtual async Task<ApodPostResult> PostAsync(
+		DateOnly? date,
+		IReadOnlyList<string> platforms,
+		CancellationToken cancellationToken = default)
+	{
+		_logger.LogInformation("Fetching NASA APOD for date {Date}", date?.ToString("yyyy-MM-dd") ?? "today");
 
-        _logger.LogInformation(
-            "Fetched APOD: {Title} ({Date}, {MediaType})",
-            apod.Title,
-            apod.Date,
-            apod.MediaType);
+		var apod = await _nasaApodClient.GetApodAsync(date, cancellationToken);
 
-        var postText = BuildPostText(apod);
-        var imageUrl = DetermineImageUrl(apod);
-        var imageAttached = imageUrl is not null;
+		_logger.LogInformation(
+			"Fetched APOD: {Title} ({Date}, {MediaType})",
+			apod.Title,
+			apod.Date,
+			apod.MediaType);
 
-        var socialPost = new SocialPost
-        {
-            Text = postText,
-            ImageUrls = imageUrl is not null
-                ? [new ImageUrl { Url = imageUrl, AltText = apod.Explanation }]
-                : [],
-            TargetPlatforms = platforms.ToList()
-        };
+		var postText = BuildPostText(apod);
+		var imageUrl = DetermineImageUrl(apod);
+		var imageAttached = imageUrl is not null;
 
-        _logger.LogInformation(
-            "Posting APOD to {PlatformCount} platform(s), image attached: {ImageAttached}",
-            platforms.Count == 0 ? "all" : platforms.Count,
-            imageAttached);
+		var socialPost = new SocialPost
+		{
+			Text = postText,
+			ImageUrls = imageUrl is not null
+				? [new ImageUrl { Url = imageUrl, AltText = apod.Explanation, MaxDownloadBytes = MaxApodDownloadBytes }]
+				: [],
+			TargetPlatforms = platforms.ToList()
+		};
 
-        var platformResults = await _socialPostService.PostAsync(socialPost, cancellationToken);
+		_logger.LogInformation(
+			"Posting APOD to {PlatformCount} platform(s), image attached: {ImageAttached}",
+			platforms.Count == 0 ? "all" : platforms.Count,
+			imageAttached);
 
-        return new ApodPostResult
-        {
-            ApodEntry = apod,
-            PlatformResults = platformResults,
-            ImageAttached = imageAttached,
-            ImageResized = false
-        };
-    }
+		var platformResults = await _socialPostService.PostAsync(socialPost, cancellationToken);
 
-    private static string BuildPostText(ApodEntry apod)
-    {
-        var linkUrl = apod.HdUrl ?? apod.Url;
-        var text = $"{apod.Title}\n{linkUrl}";
+		return new ApodPostResult
+		{
+			ApodEntry = apod,
+			PlatformResults = platformResults,
+			ImageAttached = imageAttached && platformResults.Any(result => result.Success),
+			ImageResized = platformResults.Any(result => result.ImageResized)
+		};
+	}
 
-        if (!string.IsNullOrWhiteSpace(apod.Copyright))
-        {
-            text += $"\nCredit: {apod.Copyright}";
-        }
+	private static string BuildPostText(ApodEntry apod)
+	{
+		var linkUrl = apod.HdUrl ?? apod.Url;
+		var text = $"{apod.Title}\n{linkUrl}";
 
-        return text;
-    }
+		if (!string.IsNullOrWhiteSpace(apod.Copyright))
+		{
+			text += $"\nCredit: {apod.Copyright}";
+		}
 
-    private static string? DetermineImageUrl(ApodEntry apod)
-    {
-        if (apod.MediaType == ApodMediaType.Image)
-        {
-            return apod.Url;
-        }
+		return text;
+	}
 
-        return apod.ThumbnailUrl;
-    }
+	private static string? DetermineImageUrl(ApodEntry apod)
+	{
+		if (apod.MediaType == ApodMediaType.Image)
+		{
+			return apod.Url;
+		}
+
+		return apod.ThumbnailUrl;
+	}
 }
