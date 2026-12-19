@@ -1,4 +1,4 @@
-using BarretApi.Api.Features.Nasa;
+﻿using BarretApi.Api.Features.Nasa;
 using BarretApi.Core.Configuration;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -8,467 +8,479 @@ namespace BarretApi.Api.UnitTests.Features.Nasa;
 
 public sealed class SatellitePostValidator_Tests
 {
-    private readonly SatellitePostValidator _validator;
+	private readonly SatellitePostValidator _validator;
 
-    public SatellitePostValidator_Tests()
-    {
-        var options = Substitute.For<IOptions<NasaGibsOptions>>();
-        options.Value.Returns(new NasaGibsOptions());
-        _validator = new SatellitePostValidator(options);
-    }
+	public SatellitePostValidator_Tests()
+	{
+		var options = Substitute.For<IOptions<NasaGibsOptions>>();
+		options.Value.Returns(new NasaGibsOptions());
+		_validator = new SatellitePostValidator(options);
+	}
 
-    // --- Platforms validation ---
+	// --- Platforms validation ---
 
-    [Fact]
-    public void IsValid_GivenEmptyRequest()
-    {
-        var req = new SatellitePostRequest();
+	[Fact]
+	public void IsValid_GivenEmptyRequest()
+	{
+		var req = new SatellitePostRequest();
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeTrue();
-    }
+		result.IsValid.ShouldBeTrue();
+	}
 
-    [Fact]
-    public void IsValid_GivenNullPlatforms()
-    {
-        var req = new SatellitePostRequest { Platforms = null };
+	[Fact]
+	public void IsValid_GivenNullPlatforms()
+	{
+		var req = new SatellitePostRequest { Platforms = null };
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeTrue();
-    }
+		result.IsValid.ShouldBeTrue();
+	}
 
-    [Fact]
-    public void IsValid_GivenValidPlatforms()
-    {
-        var req = new SatellitePostRequest { Platforms = ["bluesky", "mastodon", "linkedin"] };
+	[Fact]
+	public void IsValid_GivenValidPlatforms()
+	{
+		var req = new SatellitePostRequest { Platforms = ["bluesky", "mastodon", "linkedin"] };
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeTrue();
-    }
+		result.IsValid.ShouldBeTrue();
+	}
 
-    [Fact]
-    public void IsValid_GivenCaseInsensitivePlatforms()
-    {
-        var req = new SatellitePostRequest { Platforms = ["Bluesky", "MASTODON", "LinkedIn"] };
+	[Fact]
+	public void IsValid_GivenCaseInsensitivePlatforms()
+	{
+		var req = new SatellitePostRequest { Platforms = ["Bluesky", "MASTODON", "LinkedIn"] };
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeTrue();
-    }
+		result.IsValid.ShouldBeTrue();
+	}
 
-    [Fact]
-    public void RejectsPlatform_GivenInvalidPlatformName()
-    {
-        var req = new SatellitePostRequest { Platforms = ["twitter"] };
+	[Fact]
+	public void RejectsPlatform_GivenInvalidPlatformName()
+	{
+		var req = new SatellitePostRequest { Platforms = ["twitter"] };
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Platforms");
-    }
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Platforms");
+	}
 
-    [Fact]
-    public void RejectsPlatforms_GivenMixedValidAndInvalidPlatforms()
-    {
-        var req = new SatellitePostRequest { Platforms = ["bluesky", "twitter"] };
+	[Fact]
+	public void RejectsPlatforms_GivenMixedValidAndInvalidPlatforms()
+	{
+		var req = new SatellitePostRequest { Platforms = ["bluesky", "twitter"] };
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Platforms");
-    }
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Platforms");
+	}
 
-    [Fact]
-    public void IsValid_GivenEmptyPlatformsList()
-    {
-        var req = new SatellitePostRequest { Platforms = [] };
+	[Fact]
+	public void IsValid_GivenEmptyPlatformsList()
+	{
+		var req = new SatellitePostRequest { Platforms = [] };
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeTrue();
-    }
+		result.IsValid.ShouldBeTrue();
+	}
 
-    // --- Date validation (US2) ---
+	// --- Date validation (US2) ---
 
-    [Fact]
-    public void RejectsDate_GivenInvalidDateFormat()
-    {
-        var req = new SatellitePostRequest { Date = "not-a-date" };
+	[Fact]
+	public void RejectsDate_GivenInvalidDateFormat()
+	{
+		var req = new SatellitePostRequest { Date = "not-a-date" };
 
-        var result = _validator.Validate(req);
+		var result = _validator.Validate(req);
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Date");
-    }
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Date");
+	}
 
-    [Fact]
-    public void RejectsDate_GivenFutureDate()
-    {
-        var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
-        var req = new SatellitePostRequest { Date = tomorrow.ToString("yyyy-MM-dd") };
+	[Fact]
+	public void RejectsDate_GivenFutureDate()
+	{
+		var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+		var req = new SatellitePostRequest { Date = tomorrow.ToString("yyyy-MM-dd") };
+
+		var result = _validator.Validate(req);
 
-        var result = _validator.Validate(req);
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Date");
+	}
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Date");
-    }
+	[Fact]
+	public void RejectsDate_GivenDateBeforeModisTerraStart()
+	{
+		var req = new SatellitePostRequest { Date = "2000-02-23" };
 
-    [Fact]
-    public void RejectsDate_GivenDateBeforeModisTerraStart()
-    {
-        var req = new SatellitePostRequest { Date = "2000-02-23" };
+		var result = _validator.Validate(req);
 
-        var result = _validator.Validate(req);
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Date" && e.ErrorMessage.Contains("2000-02-24"));
+	}
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Date" && e.ErrorMessage.Contains("2000-02-24"));
-    }
+	[Fact]
+	public void RejectsDate_GivenDateBeforeNoaa21Start()
+	{
+		var req = new SatellitePostRequest
+		{
+			Date = "2023-02-09",
+			Layer = "VIIRS_NOAA21_CorrectedReflectance_TrueColor"
+		};
 
-    [Fact]
-    public void RejectsDate_GivenDateBeforeViirsSNOAA21Start()
-    {
-        var req = new SatellitePostRequest
-        {
-            Date = "2024-01-16",
-            Layer = "VIIRS_NOAA21_CorrectedReflectance_TrueColor"
-        };
+		var result = _validator.Validate(req);
 
-        var result = _validator.Validate(req);
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Date" && e.ErrorMessage.Contains("2023-02-10"));
+	}
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Date" && e.ErrorMessage.Contains("2024-01-17"));
-    }
+	[Theory]
+	[InlineData("MODIS_Terra_CorrectedReflectance_TrueColor", "2026-12-01", "2026-12-02")]
+	[InlineData("VIIRS_SNPP_CorrectedReflectance_TrueColor", "2026-11-02", "2026-11-03")]
+	public void RejectsDatesAfterFinalObservation_GivenExplicitLayer(string layer, string lastDate, string nextDate)
+	{
+		var last = _validator.Validate(new SatellitePostRequest { Layer = layer, Date = lastDate });
+		var after = _validator.Validate(new SatellitePostRequest { Layer = layer, Date = nextDate });
 
-    [Fact]
-    public void AcceptsDate_GivenValidPastDate()
-    {
-        var req = new SatellitePostRequest { Date = "2024-01-15" };
+		last.IsValid.ShouldBeTrue();
+		after.Errors.ShouldContain(e => e.PropertyName == "Date" && e.ErrorMessage.Contains(lastDate));
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void AcceptsDate_GivenValidPastDate()
+	{
+		var req = new SatellitePostRequest { Date = "2024-01-15" };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Date");
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void AcceptsDate_GivenExactLayerStartDate()
-    {
-        var req = new SatellitePostRequest { Date = "2000-02-24" };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Date");
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void AcceptsDate_GivenExactLayerStartDate()
+	{
+		var req = new SatellitePostRequest { Date = "2000-02-24" };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Date");
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void AcceptsDate_GivenNullDate()
-    {
-        var req = new SatellitePostRequest { Date = null };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Date");
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void AcceptsDate_GivenNullDate()
+	{
+		var req = new SatellitePostRequest { Date = null };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Date");
-    }
+		var result = _validator.Validate(req);
 
-    // --- Layer validation (US3) ---
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Date");
+	}
 
-    [Fact]
-    public void RejectsLayer_GivenUnsupportedLayer()
-    {
-        var req = new SatellitePostRequest { Layer = "Unsupported_Layer_Name" };
+	// --- Layer validation (US3) ---
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void RejectsLayer_GivenUnsupportedLayer()
+	{
+		var req = new SatellitePostRequest { Layer = "Unsupported_Layer_Name" };
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Layer");
-        result.Errors.First(e => e.PropertyName == "Layer").ErrorMessage.ShouldContain("MODIS_Terra");
-    }
+		var result = _validator.Validate(req);
 
-    [Theory]
-    [InlineData("MODIS_Terra_CorrectedReflectance_TrueColor")]
-    [InlineData("MODIS_Aqua_CorrectedReflectance_TrueColor")]
-    [InlineData("VIIRS_SNPP_CorrectedReflectance_TrueColor")]
-    [InlineData("VIIRS_NOAA20_CorrectedReflectance_TrueColor")]
-    [InlineData("VIIRS_NOAA21_CorrectedReflectance_TrueColor")]
-    public void AcceptsLayer_GivenEachSupportedLayer(string layer)
-    {
-        var req = new SatellitePostRequest { Layer = layer };
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Layer");
+		result.Errors.First(e => e.PropertyName == "Layer").ErrorMessage.ShouldContain("MODIS_Terra");
+	}
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData("MODIS_Terra_CorrectedReflectance_TrueColor")]
+	[InlineData("MODIS_Aqua_CorrectedReflectance_TrueColor")]
+	[InlineData("VIIRS_SNPP_CorrectedReflectance_TrueColor")]
+	[InlineData("VIIRS_NOAA20_CorrectedReflectance_TrueColor")]
+	[InlineData("VIIRS_NOAA21_CorrectedReflectance_TrueColor")]
+	public void AcceptsLayer_GivenEachSupportedLayer(string layer)
+	{
+		var req = new SatellitePostRequest { Layer = layer };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Layer");
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void AcceptsLayer_GivenNullLayer()
-    {
-        var req = new SatellitePostRequest { Layer = null };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Layer");
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void AcceptsLayer_GivenNullLayer()
+	{
+		var req = new SatellitePostRequest { Layer = null };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Layer");
-    }
+		var result = _validator.Validate(req);
 
-    // --- Title validation ---
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Layer");
+	}
 
-    [Fact]
-    public void IsValid_GivenNullTitle()
-    {
-        var req = new SatellitePostRequest { Title = null };
+	// --- Title validation ---
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenNullTitle()
+	{
+		var req = new SatellitePostRequest { Title = null };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Title");
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void IsValid_GivenTitleWithin200Characters()
-    {
-        var req = new SatellitePostRequest { Title = new string('A', 200) };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Title");
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenTitleWithin200Characters()
+	{
+		var req = new SatellitePostRequest { Title = new string('A', 200) };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Title");
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void RejectsTitle_GivenTitleExceeding200Characters()
-    {
-        var req = new SatellitePostRequest { Title = new string('A', 201) };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Title");
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void RejectsTitle_GivenTitleExceeding200Characters()
+	{
+		var req = new SatellitePostRequest { Title = new string('A', 201) };
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Title");
-    }
+		var result = _validator.Validate(req);
 
-    // --- Description validation ---
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Title");
+	}
 
-    [Fact]
-    public void IsValid_GivenNullDescription()
-    {
-        var req = new SatellitePostRequest { Description = null };
+	// --- Description validation ---
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenNullDescription()
+	{
+		var req = new SatellitePostRequest { Description = null };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void IsValid_GivenDescriptionWithin1000Characters()
-    {
-        var req = new SatellitePostRequest { Description = new string('A', 1000) };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenDescriptionWithin1000Characters()
+	{
+		var req = new SatellitePostRequest { Description = new string('A', 1000) };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void RejectsDescription_GivenDescriptionExceeding1000Characters()
-    {
-        var req = new SatellitePostRequest { Description = new string('A', 1001) };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void RejectsDescription_GivenDescriptionExceeding1000Characters()
+	{
+		var req = new SatellitePostRequest { Description = new string('A', 1001) };
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Description");
-    }
+		var result = _validator.Validate(req);
 
-    // --- BboxSouth validation ---
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.PropertyName == "Description");
+	}
 
-    [Fact]
-    public void IsValid_GivenNullBboxSouth()
-    {
-        var req = new SatellitePostRequest { BboxSouth = null };
+	// --- BboxSouth validation ---
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenNullBboxSouth()
+	{
+		var req = new SatellitePostRequest { BboxSouth = null };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "BboxSouth");
-    }
+		var result = _validator.Validate(req);
 
-    [Theory]
-    [InlineData(-90.0)]
-    [InlineData(0.0)]
-    [InlineData(90.0)]
-    public void IsValid_GivenBboxSouthInRange(double value)
-    {
-        var req = new SatellitePostRequest { BboxSouth = value };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "BboxSouth");
+	}
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(-90.0)]
+	[InlineData(0.0)]
+	[InlineData(90.0)]
+	public void IsValid_GivenBboxSouthInRange(double value)
+	{
+		var req = new SatellitePostRequest { BboxSouth = value };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "BboxSouth");
-    }
+		var result = _validator.Validate(req);
 
-    [Theory]
-    [InlineData(-90.1)]
-    [InlineData(90.1)]
-    public void RejectsBboxSouth_GivenValueOutOfRange(double value)
-    {
-        var req = new SatellitePostRequest { BboxSouth = value };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "BboxSouth");
+	}
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(-90.1)]
+	[InlineData(90.1)]
+	public void RejectsBboxSouth_GivenValueOutOfRange(double value)
+	{
+		var req = new SatellitePostRequest { BboxSouth = value };
 
-        result.Errors.ShouldContain(e => e.PropertyName == "BboxSouth");
-    }
+		var result = _validator.Validate(req);
 
-    // --- BboxNorth validation ---
+		result.Errors.ShouldContain(e => e.PropertyName == "BboxSouth");
+	}
 
-    [Theory]
-    [InlineData(-90.1)]
-    [InlineData(90.1)]
-    public void RejectsBboxNorth_GivenValueOutOfRange(double value)
-    {
-        var req = new SatellitePostRequest { BboxNorth = value };
+	// --- BboxNorth validation ---
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(-90.1)]
+	[InlineData(90.1)]
+	public void RejectsBboxNorth_GivenValueOutOfRange(double value)
+	{
+		var req = new SatellitePostRequest { BboxNorth = value };
 
-        result.Errors.ShouldContain(e => e.PropertyName == "BboxNorth");
-    }
+		var result = _validator.Validate(req);
 
-    // --- BboxWest validation ---
+		result.Errors.ShouldContain(e => e.PropertyName == "BboxNorth");
+	}
 
-    [Theory]
-    [InlineData(-180.0)]
-    [InlineData(0.0)]
-    [InlineData(180.0)]
-    public void IsValid_GivenBboxWestInRange(double value)
-    {
-        var req = new SatellitePostRequest { BboxWest = value };
+	// --- BboxWest validation ---
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(-180.0)]
+	[InlineData(0.0)]
+	[InlineData(180.0)]
+	public void IsValid_GivenBboxWestInRange(double value)
+	{
+		var req = new SatellitePostRequest { BboxWest = value };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "BboxWest");
-    }
+		var result = _validator.Validate(req);
 
-    [Theory]
-    [InlineData(-180.1)]
-    [InlineData(180.1)]
-    public void RejectsBboxWest_GivenValueOutOfRange(double value)
-    {
-        var req = new SatellitePostRequest { BboxWest = value };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "BboxWest");
+	}
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(-180.1)]
+	[InlineData(180.1)]
+	public void RejectsBboxWest_GivenValueOutOfRange(double value)
+	{
+		var req = new SatellitePostRequest { BboxWest = value };
 
-        result.Errors.ShouldContain(e => e.PropertyName == "BboxWest");
-    }
+		var result = _validator.Validate(req);
 
-    // --- BboxEast validation ---
+		result.Errors.ShouldContain(e => e.PropertyName == "BboxWest");
+	}
 
-    [Theory]
-    [InlineData(-180.1)]
-    [InlineData(180.1)]
-    public void RejectsBboxEast_GivenValueOutOfRange(double value)
-    {
-        var req = new SatellitePostRequest { BboxEast = value };
+	// --- BboxEast validation ---
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(-180.1)]
+	[InlineData(180.1)]
+	public void RejectsBboxEast_GivenValueOutOfRange(double value)
+	{
+		var req = new SatellitePostRequest { BboxEast = value };
 
-        result.Errors.ShouldContain(e => e.PropertyName == "BboxEast");
-    }
+		var result = _validator.Validate(req);
 
-    // --- Bbox cross-field validation ---
+		result.Errors.ShouldContain(e => e.PropertyName == "BboxEast");
+	}
 
-    [Fact]
-    public void RejectsBbox_GivenSouthGreaterThanNorth()
-    {
-        var req = new SatellitePostRequest { BboxSouth = 42.0, BboxNorth = 38.0 };
+	// --- Bbox cross-field validation ---
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void RejectsBbox_GivenSouthGreaterThanNorth()
+	{
+		var req = new SatellitePostRequest { BboxSouth = 42.0, BboxNorth = 38.0 };
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.ErrorMessage.Contains("BboxSouth must be less than BboxNorth"));
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void RejectsBbox_GivenWestGreaterThanEast()
-    {
-        var req = new SatellitePostRequest { BboxWest = -80.0, BboxEast = -85.0 };
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.ErrorMessage.Contains("BboxSouth must be less than BboxNorth"));
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void RejectsBbox_GivenWestGreaterThanEast()
+	{
+		var req = new SatellitePostRequest { BboxWest = -80.0, BboxEast = -85.0 };
 
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.ErrorMessage.Contains("BboxWest must be less than BboxEast"));
-    }
+		var result = _validator.Validate(req);
 
-    [Fact]
-    public void IsValid_GivenValidBboxRange()
-    {
-        var req = new SatellitePostRequest
-        {
-            BboxSouth = 38.0,
-            BboxWest = -85.0,
-            BboxNorth = 42.0,
-            BboxEast = -80.0
-        };
+		result.IsValid.ShouldBeFalse();
+		result.Errors.ShouldContain(e => e.ErrorMessage.Contains("BboxWest must be less than BboxEast"));
+	}
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenValidBboxRange()
+	{
+		var req = new SatellitePostRequest
+		{
+			BboxSouth = 38.0,
+			BboxWest = -85.0,
+			BboxNorth = 42.0,
+			BboxEast = -80.0
+		};
 
-        result.Errors.ShouldNotContain(e => e.ErrorMessage.Contains("Bbox"));
-    }
+		var result = _validator.Validate(req);
 
-    // --- ImageWidth validation ---
+		result.Errors.ShouldNotContain(e => e.ErrorMessage.Contains("Bbox"));
+	}
 
-    [Fact]
-    public void IsValid_GivenNullImageWidth()
-    {
-        var req = new SatellitePostRequest { ImageWidth = null };
+	// --- ImageWidth validation ---
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenNullImageWidth()
+	{
+		var req = new SatellitePostRequest { ImageWidth = null };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "ImageWidth");
-    }
+		var result = _validator.Validate(req);
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(1024)]
-    [InlineData(8192)]
-    public void IsValid_GivenImageWidthInRange(int value)
-    {
-        var req = new SatellitePostRequest { ImageWidth = value };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "ImageWidth");
+	}
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(1)]
+	[InlineData(1024)]
+	[InlineData(8192)]
+	public void IsValid_GivenImageWidthInRange(int value)
+	{
+		var req = new SatellitePostRequest { ImageWidth = value };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "ImageWidth");
-    }
+		var result = _validator.Validate(req);
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(8193)]
-    public void RejectsImageWidth_GivenValueOutOfRange(int value)
-    {
-        var req = new SatellitePostRequest { ImageWidth = value };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "ImageWidth");
+	}
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(0)]
+	[InlineData(-1)]
+	[InlineData(8193)]
+	public void RejectsImageWidth_GivenValueOutOfRange(int value)
+	{
+		var req = new SatellitePostRequest { ImageWidth = value };
 
-        result.Errors.ShouldContain(e => e.PropertyName == "ImageWidth");
-    }
+		var result = _validator.Validate(req);
 
-    // --- ImageHeight validation ---
+		result.Errors.ShouldContain(e => e.PropertyName == "ImageWidth");
+	}
 
-    [Fact]
-    public void IsValid_GivenNullImageHeight()
-    {
-        var req = new SatellitePostRequest { ImageHeight = null };
+	// --- ImageHeight validation ---
 
-        var result = _validator.Validate(req);
+	[Fact]
+	public void IsValid_GivenNullImageHeight()
+	{
+		var req = new SatellitePostRequest { ImageHeight = null };
 
-        result.Errors.ShouldNotContain(e => e.PropertyName == "ImageHeight");
-    }
+		var result = _validator.Validate(req);
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(8193)]
-    public void RejectsImageHeight_GivenValueOutOfRange(int value)
-    {
-        var req = new SatellitePostRequest { ImageHeight = value };
+		result.Errors.ShouldNotContain(e => e.PropertyName == "ImageHeight");
+	}
 
-        var result = _validator.Validate(req);
+	[Theory]
+	[InlineData(0)]
+	[InlineData(-1)]
+	[InlineData(8193)]
+	public void RejectsImageHeight_GivenValueOutOfRange(int value)
+	{
+		var req = new SatellitePostRequest { ImageHeight = value };
 
-        result.Errors.ShouldContain(e => e.PropertyName == "ImageHeight");
-    }
+		var result = _validator.Validate(req);
+
+		result.Errors.ShouldContain(e => e.PropertyName == "ImageHeight");
+	}
 }

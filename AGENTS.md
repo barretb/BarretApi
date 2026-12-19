@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-This is a placeholder. Review the README.md and /src files for details about the repository purpose and structure and update this overview accordingly.
+BarretApi publishes and schedules posts to Bluesky, Mastodon and LinkedIn. The FastEndpoints API and recurring jobs share Core services for social posts, RSS promotion and NASA imagery. Infrastructure provides storage and external clients. Aspire AppHost supplies configuration and ServiceDefaults provides shared hosting defaults.
 
 ## Target Framework & Language
 
@@ -18,7 +18,7 @@ This is a placeholder. Review the README.md and /src files for details about the
 ├── tests/            # Test projects
 ├── Directory.Build.props    # Shared properties for all projects
 ├── Directory.Packages.props # Central Package Management (CPM) configuration
-└── Template.slnx            # Solution file (XML format)
+└── BarretApi.slnx            # Solution file (XML format)
 ```
 
 ## Build Configuration
