@@ -148,7 +148,7 @@ Validates the schedule before storing it and returns the computed next run time.
 | `name` | `string` | Yes | — | Slug identity (lowercase letters, digits, single hyphens between them, e.g. `daily-tip-dotnet`). Max 100 chars. This becomes the row key and cannot be changed later. |
 | `displayName` | `string` | No | `name` | Human-readable label. Max 200 chars. |
 | `jobType` | `string` | Yes | — | Must be one of the registered types from [`GET /api/jobs/types`](#get-apijobstypes--list-registered-job-types). |
-| `cronExpression` | `string` | Yes | — | 5- or 6-field cron expression. See [Cron and Time Zones](#cron-and-time-zones). Max 200 chars. |
+| `cronExpression` | `string` | Yes | — | 5- or 6-field cron expression or a calendar-day interval. See [Cron and Time Zones](#cron-and-time-zones). Max 200 chars. |
 | `timeZoneId` | `string` | No | `UTC` | IANA or Windows time zone id (e.g. `America/Chicago`). |
 | `argumentsJson` | `string` | No | — | JSON object (as a string) passed to the handler. See [Job Types and Arguments](#job-types-and-arguments). |
 | `isEnabled` | `bool` | No | `false` | Whether the job is active. A disabled job has `nextRunUtc: null` and never fires (but can still be run manually). |
@@ -539,6 +539,22 @@ Every field on every `Arguments` record is optional except `tip-of-day`'s `categ
 The scheduler seeds a `purge-job-runs` job at startup if one does not already exist (`03:00 UTC` daily, `maxRetryCount: 1`). It is a normal job in every respect — visible in `GET /api/jobs`, pausable, editable, and runnable by hand — the only thing "built-in" about it is that the API creates it once automatically. If you pause it or change its cron expression, that change survives a restart; the seeder only acts when no row named `purge-job-runs` exists yet.
 
 ## Cron and Time Zones
+
+For a fixed number of calendar days between runs, use `@every Nd from yyyy-MM-ddTHH:mm` in `cronExpression`. Choose 1–366 days and a local start date and time in the job’s time zone. The start date fixes the cadence even if the job is created later, runs late or is paused and resumed.
+
+For example, this `POST /api/jobs` body schedules the Ohio satellite post for December 19, 22, 25, 28, 31, January 3 and every third day thereafter at 4 PM Eastern. A day-of-month cron step such as `*/3` would restart on January 1.
+
+```json
+{
+  "name": "ohio-satellite",
+  "displayName": "Ohio satellite imagery",
+  "jobType": "satellite",
+  "cronExpression": "@every 3d from 2026-12-19T16:00",
+  "timeZoneId": "America/New_York",
+  "argumentsJson": "{\"platforms\":[\"bluesky\",\"mastodon\"]}",
+  "isEnabled": true
+}
+```
 
 Both 5- and 6-field cron expressions are accepted:
 

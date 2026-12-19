@@ -1277,7 +1277,9 @@ BarretApi can run its own recurring jobs instead of relying on Power Automate to
 
 `JobScheduler:Enabled` defaults to `false`, so a local `dotnet run` never fires real posts. The Power Automate flows that currently drive this scheduled work are being retired in favor of this scheduler; during the migration, both triggers call the same underlying services, so a flow and its equivalent job can run side by side, and either can be paused independently with no code change.
 
-See **[docs/JOB_SCHEDULER.md](docs/JOB_SCHEDULER.md)** for the full endpoint reference, job-type arguments, cron/time-zone rules, configuration table, and the migration guide.
+For an exact three-day schedule, use `"cronExpression": "@every 3d from 2026-12-19T16:00"` and `"timeZoneId": "America/New_York"`. This keeps the job at 4 PM Eastern across daylight saving changes and counts days continuously across month boundaries.
+
+See **[docs/JOB_SCHEDULER.md](docs/JOB_SCHEDULER.md)** for the full endpoint reference, job-type arguments, scheduling rules, configuration table, and migration guide.
 
 > **Production prerequisite:** the `barretapi` Azure Web App must have **Always On** enabled, or App Service unloads the process when idle and the tick loop stops. See [Job Scheduler Configuration](#job-scheduler-configuration) in Production Notes.
 
