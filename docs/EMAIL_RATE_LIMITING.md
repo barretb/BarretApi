@@ -1,8 +1,10 @@
-# Email Rate Limiting Implementation
+# Email Rate Limiting Implementation (Historical)
 
 ## Quick Reference
 
-The email notification system automatically limits notifications to **1 per post type per 24 hours**.
+The SMTP sender currently sends one automated delivery summary per affected
+job run without a daily limit. See [Email Notifications](EMAIL_NOTIFICATIONS.md).
+The remaining sections describe the earlier rate limiter design.
 
 ## Post Types Tracked
 

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Mail;
 using System.Text;
 using BarretApi.Core.Configuration;
@@ -31,7 +31,9 @@ public sealed class SmtpEmailNotificationService(
 
         try
         {
-            var subject = $"BarretApi: {postType} Post Failure";
+            var subject = postType.StartsWith("job:", StringComparison.Ordinal)
+                ? $"BarretApi job alert — {postType[4..]}"
+                : $"BarretApi: {postType} Post Failure";
             var body = BuildEmailBody(postType, errorDetails, additionalContext);
 
             using var smtpClient = new SmtpClient(_options.SmtpHost, _options.SmtpPort)
@@ -71,9 +73,13 @@ public sealed class SmtpEmailNotificationService(
         IDictionary<string, string>? additionalContext)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"A {postType} post has failed.");
-        sb.AppendLine();
-        sb.AppendLine("Error Details:");
+        if (!postType.StartsWith("job:", StringComparison.Ordinal))
+        {
+            sb.AppendLine($"A {postType} post has failed.");
+            sb.AppendLine();
+            sb.AppendLine("Error Details:");
+        }
+
         sb.AppendLine(errorDetails);
         sb.AppendLine();
 

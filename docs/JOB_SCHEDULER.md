@@ -584,11 +584,14 @@ Schedules resolve against the job's `timeZoneId` using [Cronos](https://github.c
   are excluded. See
   [automated post retries](../README.md#automated-post-retries) for examples and
   history queries.
-- **The scheduler sends a failure email for a final `Failed` result.** Tip,
-  APOD, satellite and random RSS jobs with mixed final results report
-  `Succeeded` with failure details and increment `consecutiveFailureCount`. RSS
-  promotion reports any remaining promotion errors as a failed run. A clean
-  recovery resets the count to zero.
+- **The scheduler emails unresolved platform failures after retries.** With
+  [email enabled](../README.md#email-notifications), one summary covers all
+  failed deliveries in the run and includes the relevant history IDs and
+  [manual retry requests](../README.md#manual-retries-from-history).
+  Tip, APOD, satellite and random RSS jobs with mixed results still report
+  `Succeeded` and increment `consecutiveFailureCount`. RSS promotion reports
+  remaining errors as a failed run. Clean recovery resets the count to zero.
+  Jobs that fail before publishing still send the general failure alert.
 - **Claims protect scheduled occurrences.** A worker checks the job version
   before starting and again when reserving the next slot before publishing. A
   stale claim can be reclaimed when the job is due and `ClaimTimeoutMinutes`
@@ -643,9 +646,9 @@ history before starting another run.
 
 **No failure emails are arriving.**
 Confirm `Email:Enabled` is `true` and SMTP is configured as described in
-[Email Notifications](../README.md#email-notifications). The scheduler emails
-once per failed run. Recovered runs and runs recorded as partial successes do
-not trigger scheduler emails.
+[Email Notifications](../README.md#email-notifications). Check the final
+delivery outcome. The scheduler emails unresolved platforms even on partial
+success. Earlier failures that recovered during retries are omitted.
 
 **A job reports success but one platform is missing posts.**
 Inspect `lastRunError` and `consecutiveFailureCount` on `GET /api/jobs/{name}`.

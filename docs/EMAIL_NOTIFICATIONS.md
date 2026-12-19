@@ -1,99 +1,58 @@
-# Email Notification for Social Media Post Failures
+# Email notifications for social posts
 
-## Overview
+## Automated deliveries
 
-The BarretApi now supports email notifications when social media post processes fail. When enabled, the system will automatically send detailed email alerts about failures in:
+With [email enabled](../README.md#email-notifications), the scheduler sends
+one email per run with unresolved platform failures. This applies to tips,
+APOD, satellite images, random RSS posts, feed promotions and reminders.
+An operator who triggers a recurring job manually gets the same behavior.
+The recipient is the configured notification address.
 
-- **NASA APOD Posts** - NASA Astronomy Picture of the Day posts
-- **NASA GIBS Posts** - NASA GIBS satellite image posts
-- **RSS Blog Posts** - Random blog post promotions from RSS feeds
-- **Scheduled Posts** - Posts scheduled to be published at specific times
-- **Blog Promotion Runs** - Automated blog promotion campaigns
+The summary arrives after the last applicable retry. A partial delivery
+can produce a `Succeeded` job status and still trigger an alert. A recovered
+platform is omitted. If the whole job fails before any delivery, the usual
+job failure message still applies. There is no daily suppression.
 
-**Rate Limiting**: To prevent email flooding, the system enforces a rate limit of **1 email per post type per 24 hours**. If multiple failures occur for the same post type within a day, only the first failure will trigger an email notification.
+## Reading an alert
+
+Find the job name, run ID and attempt count in the message. The publication
+ID groups attempts for one post. Use the posting history ID next to each
+failed platform for its retry. An RSS run can contain several posts and
+a single post can have several history IDs.
+
+For example, Bluesky might succeed immediately and Mastodon might still
+be rate limited after two retries. The alert includes this information
+for the final attempt, with the actual ID in each path.
+
+```text
+tip-of-day (attempt 3)
+Publication ID: <publication-id>
+- mastodon (RATE_LIMITED)
+Posting history ID: <history-id>
+GET /api/social-posts/history/<history-id>
+Retry these failed platforms using the original content.
+POST /api/social-posts/history/<history-id>/retry
+{"platforms":["mastodon"]}
+```
+
+1. Check the latest history on the API that sent the notification. Supply
+   the `X-Api-Key` header from your own secure configuration.
+2. Resolve the reported issue. For an uncertain outcome, verify that the
+   post is absent on each provider before using `confirmNotPublished`.
+3. Send the listed JSON to the indicated POST route with the same API key
+   and the `application/json` content type. Keep the returned `post.id` for
+   any follow-up. A conflict means you should reload history first.
+
+See [manual retries](../README.md#manual-retries-from-history) for a curl
+example. Avoid rerunning the job. Successful platforms could get a duplicate
+and the handler may select different content. If a provider accepted part
+of a thread, complete it manually. A missing history record or snapshot
+also prevents replay. Verify the remote post and check the logs.
 
 ## Configuration
 
-Add the following section to your `appsettings.json` or user secrets:
-
-```json
-{
-  "Email": {
-    "Enabled": true,
-    "SmtpHost": "smtp.gmail.com",
-    "SmtpPort": 587,
-    "UseSsl": true,
-    "Username": "your-email@gmail.com",
-    "Password": "your-app-password",
-    "FromAddress": "notifications@yourdomain.com",
-    "FromName": "BarretApi Notifications",
-    "ToAddress": "admin@yourdomain.com"
-  }
-}
-```
-
-### Configuration Options
-
-| Property | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `Enabled` | No | `false` | Set to `true` to enable email notifications |
-| `SmtpHost` | Yes | - | SMTP server hostname (e.g., smtp.gmail.com) |
-| `SmtpPort` | No | `587` | SMTP server port (typically 587 for TLS, 465 for SSL) |
-| `UseSsl` | No | `true` | Enable SSL/TLS encryption |
-| `Username` | Yes | - | SMTP authentication username |
-| `Password` | Yes | - | SMTP authentication password or app password |
-| `FromAddress` | Yes | - | Email address to send notifications from |
-| `FromName` | Yes | - | Display name for the sender |
-| `ToAddress` | Yes | - | Email address to receive notifications |
-
-## Email Content
-
-Each failure notification email includes:
-
-### Header
-- Post type (e.g., "NASA APOD", "RSS Blog Post")
-- Timestamp of the failure
-
-### Error Details
-For each failed platform:
-- Platform name (e.g., Bluesky, Mastodon, LinkedIn)
-- Error code
-- Error message
-
-### Additional Context
-Varies by post type but typically includes:
-- Content title or description
-- Date/time of the post
-- Number of platforms targeted
-- Number of successful vs. failed platforms
-- Relevant identifiers (post IDs, scheduled post IDs, etc.)
-
-## Example Email
-
-```
-Subject: BarretApi: NASA APOD Post Failure
-
-A NASA APOD post has failed.
-
-Error Details:
-Platform: Bluesky
-Error Code: UPLOAD_FAILED
-Error Message: Failed to upload image to Bluesky CDN
-
-Platform: Mastodon
-Error Code: RATE_LIMIT_EXCEEDED
-Error Message: Rate limit exceeded, try again in 15 minutes
-
-Additional Context:
-  APOD Title: The Horsehead Nebula
-  APOD Date: 2026-03-08
-  Media Type: Image
-  Total Platforms: 3
-  Failed Platforms: 2
-  Successful Platforms: 1
-
-Timestamp: 2026-03-08 14:35:22 UTC
-```
+Use the [email settings table](../README.md#email-notifications) for SMTP
+configuration and recipient settings. Keep credentials out of source control.
 
 ## Gmail Configuration
 
@@ -126,7 +85,8 @@ To disable email notifications, set `Enabled` to `false` or remove the Email con
 
 ## Testing
 
-To test your email configuration, trigger a social media post process and intentionally cause a failure (e.g., by providing invalid credentials for a platform). Check your configured email address for the notification.
+Use a local SMTP receiver and simulated provider failures to verify delivery
+without publishing live posts or changing production credentials.
 
 ## Troubleshooting
 
@@ -161,4 +121,6 @@ The email notification system is implemented as:
 - **Configuration**: `EmailOptions` in `BarretApi.Core.Configuration`
 - **Implementation**: `SmtpEmailNotificationService` in `BarretApi.Infrastructure.Services`
 
-Each social media post service receives an optional `IEmailNotificationService` dependency and sends notifications only when failures occur and the service is configured.
+`JobDispatcher` sends the summary after the run. Posting services defer their
+RSS and satellite alerts to the dispatcher for recurring jobs. A mail error
+is logged and never restarts a publication.

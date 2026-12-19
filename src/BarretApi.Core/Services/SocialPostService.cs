@@ -262,29 +262,30 @@ public sealed class SocialPostService(
 				pending[i].Result = results[i];
 			}
 
+			if (attempt == job?.Details.Attempt && unavailable.Count > 0)
+			{
+				results = [.. results, .. unavailable];
+			}
+
+			// The next batch determines which failures are final for both history and email.
+			pending = job is not null && attempt < job.MaxAttempts
+				? pending.Where(t => AutomatedDeliveryPolicy.CanRetry(t.Result!)).ToList() : [];
+			var retrying = pending.Select(t => t.Client.PlatformName).ToArray();
+			PostHistoryDetails? entry = null;
 			if (_history is not null)
 			{
 				var details = job is null ? null : job.Details with { Attempt = attempt, PublicationId = publicationId };
-				if (attempt == job?.Details.Attempt && unavailable.Count > 0)
-				{
-					results = [.. results, .. unavailable];
-				}
-				await _history.RecordAsync(post, results, started, details, job is not null && attempt < job.MaxAttempts, plan.Images);
+				entry = await _history.RecordAsync(post, results, started, details, retrying, plan.Images);
 			}
 
-			if (job is null || attempt >= job.MaxAttempts)
-			{
-				break;
-			}
-
-			pending = pending.Where(t => AutomatedDeliveryPolicy.CanRetry(t.Result!)).ToList();
-			if (pending.Count == 0)
+			job?.Failures.RecordBatch(post.Source, attempt, results, retrying, entry);
+			if (job is null || pending.Count == 0)
 			{
 				break;
 			}
 
 			_logger.LogInformation("Retrying publication {PublicationId} on {Platforms} only",
-				publicationId, string.Join(", ", pending.Select(t => t.Client.PlatformName)));
+				publicationId, string.Join(", ", retrying));
 			await job.WaitForRetryAsync(attempt, cancellationToken);
 			attempt++;
 		}

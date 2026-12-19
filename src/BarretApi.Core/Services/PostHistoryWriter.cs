@@ -27,11 +27,11 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 			record.ImageUrls.Count + record.UploadedImages.Count, record.AttemptCount);
 	}
 
-	internal Task RecordAsync(SocialPost post, IReadOnlyList<PlatformPostResult> results, DateTimeOffset started,
-		PostingJobDetails? delivery, bool hasMoreAttempts, IReadOnlyList<ImageData> images)
+	internal Task<PostHistoryDetails?> RecordAsync(SocialPost post, IReadOnlyList<PlatformPostResult> results, DateTimeOffset started,
+		PostingJobDetails? delivery, IReadOnlyList<string> retrying, IReadOnlyList<ImageData> images)
 	{
 		return WriteAsync(post, results, started, post.Images.Count + post.ImageUrls.Count, null, delivery,
-			hasMoreAttempts, images);
+			retrying, images);
 	}
 
 	internal Task RecordThreadAsync(SocialThread thread, IReadOnlyList<ThreadPostingResult> results, DateTimeOffset started)
@@ -60,9 +60,9 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 		};
 	}
 
-	private async Task WriteAsync(SocialPost post, IReadOnlyList<PlatformPostResult> results,
+	private async Task<PostHistoryDetails?> WriteAsync(SocialPost post, IReadOnlyList<PlatformPostResult> results,
 		DateTimeOffset started, int imageCount, int? scheduledAttempt, PostingJobDetails? delivery = null,
-		bool hasMoreAttempts = false, IReadOnlyList<ImageData>? images = null, IReadOnlyList<ThreadPostingResult>? threads = null)
+		IReadOnlyList<string>? retrying = null, IReadOnlyList<ImageData>? images = null, IReadOnlyList<ThreadPostingResult>? threads = null)
 	{
 		var id = NewId(started);
 		try
@@ -100,17 +100,19 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 
 			if (_store is not null && deliveries.Any(r => !r.Success))
 			{
-				entry = await SaveSnapshotAsync(entry, post, results, hasMoreAttempts, images, threads);
+				entry = await SaveSnapshotAsync(entry, post, results, retrying ?? [], images, threads);
 			}
 
 			// Delivery has already happened. A disconnected caller or a history outage
 			// must never turn a successful publish into a retry.
 			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 			await _repository.AddAsync(entry, timeout.Token);
+			return entry;
 		}
 		catch (Exception ex)
 		{
 			_logger.LogError(ex, "Could not record post history {HistoryId} for {Source}", id, post.Source);
+			return null;
 		}
 	}
 
@@ -120,15 +122,13 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 	}
 
 	private async Task<PostHistoryDetails> SaveSnapshotAsync(PostHistoryDetails entry, SocialPost post,
-		IReadOnlyList<PlatformPostResult> results, bool hasMoreAttempts, IReadOnlyList<ImageData>? images,
+		IReadOnlyList<PlatformPostResult> results, IReadOnlyList<string> retrying, IReadOnlyList<ImageData>? images,
 		IReadOnlyList<ThreadPostingResult>? threads)
 	{
 		try
 		{
-			var pending = hasMoreAttempts
-				? results.Where(AutomatedDeliveryPolicy.CanRetry).Select(r => r.Platform).ToArray() : [];
 			var candidates = entry.Results.Where(r => !HistoryRetryPolicy.HasReceipt(r))
-				.Select(r => r.Platform).Except(pending, StringComparer.OrdinalIgnoreCase).ToList();
+				.Select(r => r.Platform).Except(retrying, StringComparer.OrdinalIgnoreCase).ToList();
 			if (candidates.Count == 0)
 			{
 				return entry;

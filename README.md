@@ -627,6 +627,11 @@ your job name. Group attempts by `job.runId` and `job.publicationId`, then
 read the latest result for each platform in `job.attempt` order. A retry
 lists only the platforms attempted in that round.
 
+If any platform still fails, the scheduler sends one
+[failure email](#email-notifications) for the run, including partial
+deliveries. Use the history ID and request body next to each failure to
+[retry that platform](#manual-retries-from-history).
+
 ### Scheduled Post Management
 
 Manage the existing one-off scheduled-post queue and its published history. These endpoints require `X-Api-Key`; mutations accept JSON. They do not call social providers. Immediate posts created without `scheduledFor` are not stored in this history. Recurring job definitions remain under `/api/jobs`.
@@ -2468,44 +2473,45 @@ No API key required — NASA GIBS is publicly accessible.
 
 ### Email Notifications
 
-Email notifications are sent when social media post processes fail. The system includes **automatic rate limiting** to prevent email flooding.
+When enabled, the scheduler emails the configured recipient once per run
+with unresolved platform failures. This covers scheduled and manually
+triggered recurring jobs. A job can report `Succeeded` with partial delivery.
+An automatic retry that recovers all deliveries produces no delivery alert.
+Immediate requests and one-off queue processing keep their separate behavior.
+
+Each alert lists failed platforms, error codes, the job and run IDs, and
+the posting history ID for each final attempt. RSS runs can contain multiple
+posts. Even one post can have different final history IDs per platform.
+Each eligible group includes its history lookup, retry path and JSON body.
+Use the API key from your own environment. The email excludes credentials,
+original content, raw provider messages and private image storage paths.
+
+Verify uncertain deliveries before confirming that they were never published.
+For partial threads or missing snapshots, the alert explains why replay is
+unavailable. If a history write failed, check the provider and job logs.
+An email failure is logged and never causes another publish.
 
 #### Configuration
 
 | Config Key | Aspire Parameter | Environment Variable | Required | Default | Description |
 |---|---|---|---|---|---|
-| `Email:Enabled` | `email-enabled` | `Email__Enabled` | No | `false` | Enable email failure notifications. |
-| `Email:SmtpHost` | `email-smtp-host` | `Email__SmtpHost` | Yes* | — | SMTP server hostname (e.g., `smtp.gmail.com`). |
-| `Email:SmtpPort` | `email-smtp-port` | `Email__SmtpPort` | No | `587` | SMTP server port (typically 587 for TLS, 465 for SSL). |
-| `Email:UseSsl` | `email-use-ssl` | `Email__UseSsl` | No | `true` | Enable SSL/TLS encryption. |
-| `Email:Username` | `email-username` | `Email__Username` | Yes* | — | SMTP authentication username. |
-| `Email:Password` | `email-password` | `Email__Password` | Yes* | — | SMTP authentication password or app password. |
-| `Email:FromAddress` | `email-from-address` | `Email__FromAddress` | Yes* | — | Email address to send notifications from. |
-| `Email:FromName` | `email-from-name` | `Email__FromName` | Yes* | — | Display name for the sender. |
-| `Email:ToAddress` | `email-to-address` | `Email__ToAddress` | Yes* | — | Email address to receive notifications. |
+| `Email:Enabled` | — | `Email__Enabled` | No | `false` | Enable alerts. |
+| `Email:SmtpHost` | — | `Email__SmtpHost` | Yes* | — | SMTP host. |
+| `Email:SmtpPort` | — | `Email__SmtpPort` | No | `587` | SMTP port. |
+| `Email:UseSsl` | — | `Email__UseSsl` | No | `true` | Use STARTTLS. |
+| `Email:Username` | — | `Email__Username` | Yes* | — | SMTP username. |
+| `Email:Password` | — | `Email__Password` | Yes* | — | SMTP password. |
+| `Email:FromAddress` | — | `Email__FromAddress` | Yes* | — | Sender address. |
+| `Email:FromName` | — | `Email__FromName` | Yes* | — | Sender name. |
+| `Email:ToAddress` | — | `Email__ToAddress` | Yes* | — | Alert recipient. |
 
 **\*Required only when `Email:Enabled` is `true`.**
 
-#### Rate Limiting (Automatic)
+#### Notification frequency
 
-Rate limiting is **always active** when email notifications are enabled. No additional configuration is required.
-
-| Setting | Value | Description |
-|---|---|---|
-| **Limit** | 1 email per post type per 24 hours | Each failure type tracked independently |
-| **Post Types** | NASA APOD, NASA GIBS Satellite, RSS Blog Post, Scheduled Social Post, Blog Promotion | Separate limits for each |
-| **Storage** | Azure Table Storage (`EmailRateLimit` table) or in-memory | Automatic selection based on environment |
-| **Behavior** | First failure sends email, subsequent failures within 24h are suppressed | Prevents notification flooding |
-
-**Storage Selection:**
-- **Production (Azure Storage configured):** Uses Azure Table Storage for persistent, distributed-safe rate limiting
-- **Development (Azure Storage not configured):** Uses in-memory storage (resets on app restart)
-- **Storage Account:** Rate limiting automatically uses the same Azure Storage account as Scheduled Posts if configured
-- **Table Name:** `EmailRateLimit` (created automatically)
-
-**Resetting Rate Limits:**
-- **Azure Storage:** Delete rows from the `EmailRateLimit` table
-- **In-Memory:** Restart the application
+The SMTP sender has no daily limit. Each affected run can send a new alert.
+Scheduled RSS and satellite jobs use the consolidated scheduler alert to
+avoid duplicate messages from their individual posting services.
 
 #### Gmail Configuration Example
 

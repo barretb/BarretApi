@@ -14,6 +14,7 @@ internal sealed class PostingJobScope : IDisposable
 
 	public static PostingJobScope? Current => Active.Value;
 	public PostingJobDetails Details { get; }
+	public AutomatedPostFailures Failures { get; } = new();
 	public int MaxAttempts { get; }
 	public bool PublishingStarted { get; private set; }
 

@@ -166,6 +166,7 @@ public sealed class JobDispatcher(
 
         var maxAttempts = Math.Max(0, job.MaxRetryCount) + 1;
         JobExecutionResult? result = null;
+        AutomatedPostFailures? failures = null;
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
@@ -202,6 +203,7 @@ public sealed class JobDispatcher(
             // the handler could select new content or repeat successful deliveries.
             if (result.Success || postingScope.PublishingStarted)
             {
+                failures = postingScope.Failures;
                 break;
             }
 
@@ -221,19 +223,25 @@ public sealed class JobDispatcher(
         stopwatch.Stop();
 
         var status = result!.Success ? JobRunStatus.Succeeded : JobRunStatus.Failed;
-        await CompleteRunAsync(
-            job,
-            run,
-            status,
-            result.Summary,
-            result.ErrorMessage,
-            stopwatch,
-            cancellationToken,
-            isPartialSuccess: result.IsPartialSuccess);
-
-        if (status == JobRunStatus.Failed)
+        try
         {
-            await NotifyFailureAsync(job, run, cancellationToken);
+            await CompleteRunAsync(
+                job,
+                run,
+                status,
+                result.Summary,
+                result.ErrorMessage,
+                stopwatch,
+                cancellationToken,
+                isPartialSuccess: result.IsPartialSuccess);
+        }
+        finally
+        {
+            // A job-history outage must not hide known delivery failures.
+            if (!cancellationToken.IsCancellationRequested && (status == JobRunStatus.Failed || failures?.Any == true))
+            {
+                await NotifyFailureAsync(job, run, cancellationToken, failures);
+            }
         }
 
         return run;
@@ -398,14 +406,13 @@ public sealed class JobDispatcher(
     }
 
     /// <summary>
-    /// Sent once every attempt has failed (or once for a misconfigured job that never
-    /// attempts at all). There is currently no rate limiting on these emails — a job
-    /// that is scheduled frequently and stays broken will send one email per failed run.
+    /// Send one summary for the run, including any unresolved platform deliveries.
     /// </summary>
     private async Task NotifyFailureAsync(
         ScheduledJobRecord job,
         JobRunRecord run,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AutomatedPostFailures? failures = null)
     {
         if (_emailNotificationService is null)
         {
@@ -426,7 +433,8 @@ public sealed class JobDispatcher(
         {
             await _emailNotificationService.SendPostFailureNotificationAsync(
                 $"job:{job.Name}",
-                run.ErrorMessage ?? "The job failed without reporting an error message.",
+                failures?.Any == true ? failures.BuildEmail()
+                    : run.ErrorMessage ?? "The job failed without reporting an error message.",
                 context,
                 cancellationToken);
         }

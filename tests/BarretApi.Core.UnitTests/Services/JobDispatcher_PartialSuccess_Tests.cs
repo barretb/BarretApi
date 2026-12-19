@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
@@ -125,7 +125,7 @@ public sealed class JobDispatcher_PartialSuccess_Tests
     }
 
     [Fact]
-    public async Task DoesNotNotify_GivenAPartialSuccess()
+    public async Task DoesNotSendDeliveryAlert_GivenPartialHandlerResultWithoutPosts()
     {
         var handler = new StubHandler(() => JobExecutionResult.PartialSuccess(
             "Posted to bluesky. Failed on mastodon.", "mastodon: token expired"));

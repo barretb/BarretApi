@@ -120,7 +120,7 @@ public class NasaGibsPostService(
 		IReadOnlyList<PlatformPostResult> platformResults,
 		CancellationToken cancellationToken)
 	{
-		if (_emailNotificationService is null)
+		if (PostingJobScope.Current is not null || _emailNotificationService is null)
 		{
 			return;
 		}

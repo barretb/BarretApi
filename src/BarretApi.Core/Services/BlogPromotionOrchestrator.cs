@@ -271,7 +271,7 @@ public sealed class BlogPromotionOrchestrator(
         PromotionRunSummary summary,
         CancellationToken cancellationToken)
     {
-        if (_emailNotificationService is null || summary.Failures.Count == 0)
+        if (PostingJobScope.Current is not null || _emailNotificationService is null || summary.Failures.Count == 0)
         {
             return;
         }

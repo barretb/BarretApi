@@ -22,6 +22,10 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 	private readonly ISocialPlatformClient _blue = Client("bluesky");
 	private readonly ISocialPlatformClient _mastodon = Client("mastodon");
 	private readonly List<PostHistoryDetails> _history = [];
+	private readonly IPostHistoryRepository _repository = Substitute.For<IPostHistoryRepository>();
+	private readonly IScheduledPostImageStore _store = Substitute.For<IScheduledPostImageStore>();
+	private readonly IEmailNotificationService _email = Substitute.For<IEmailNotificationService>();
+	private readonly List<string> _messages = [];
 	private readonly SocialPostService _service;
 	private readonly ScheduledJobRecord _job = new()
 	{
@@ -44,13 +48,16 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		_tips.GetEligibleByCategoryAsync("dotnet", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
 			.Returns([new TipOfDayRecord { TipId = "1", Category = "dotnet", Tip = "Use async" }]);
 		_promotions.TryReserveAsync(Arg.Any<BlogPostPromotionRecord>(), Arg.Any<CancellationToken>()).Returns(true);
-		var repository = Substitute.For<IPostHistoryRepository>();
-		repository.AddAsync(Arg.Do<PostHistoryDetails>(_history.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+		_repository.AddAsync(Arg.Do<PostHistoryDetails>(_history.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+		_store.UploadAsync(Arg.Any<string>(), 0, Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.Returns("private/snapshot");
+		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Do<string>(_messages.Add),
+			Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 		var resizer = Substitute.For<IImageResizer>();
 		resizer.ResizeToFit(Arg.Any<byte[]>(), Arg.Any<long>(), Arg.Any<long?>()).Returns(c => c.Arg<byte[]>());
 		_service = new SocialPostService([_blue, _mastodon], new TextShorteningService(), new TextSplitterService(),
 			_downloads, resizer, new HashtagService(), NullLogger<SocialPostService>.Instance,
-			history: new PostHistoryWriter(repository, NullLogger<PostHistoryWriter>.Instance));
+			history: new PostHistoryWriter(_repository, NullLogger<PostHistoryWriter>.Instance, _store));
 	}
 
 	[Fact]
@@ -62,6 +69,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		await Dispatcher().RunDueJobsAsync();
 
 		_history.Select(h => h.Job!.Attempt).ShouldBe([1, 2, 3]);
+		_messages.ShouldBeEmpty();
 		_history.Select(h => h.Results.Count).ShouldBe([2, 2, 1]);
 		_history.Select(h => h.Job!.PublicationId).Distinct().Single().ShouldNotBeNullOrEmpty();
 		_history.Select(h => h.Text).Distinct().Single().ShouldContain("Use async");
@@ -87,6 +95,19 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		await Dispatcher().RunDueJobsAsync();
 
 		_history.Count.ShouldBe(retries + 1);
+		var message = _messages.Single();
+		message.ShouldContain($"Posting history ID: {_history.Last().Id}");
+		message.ShouldContain($"GET /api/social-posts/history/{_history.Last().Id}");
+		message.ShouldContain($"POST /api/social-posts/history/{_history.Last().Id}/retry");
+		message.ShouldContain("""{"platforms":["mastodon"]}""");
+		message.ShouldContain("RATE_LIMITED");
+		message.ShouldContain("X-Api-Key");
+		message.ShouldNotContain("bluesky");
+		message.ShouldNotContain("private/snapshot");
+		foreach (var earlier in _history.SkipLast(1))
+		{
+			message.ShouldNotContain(earlier.Id);
+		}
 		await _blue.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
 		await _mastodon.ReceivedWithAnyArgs(retries + 1).PostAsync(default!, default!, default);
 		_job.LastRunError.ShouldNotBeNull().ShouldContain("mastodon");
@@ -210,6 +231,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 
 		_history.Single().Status.ShouldBe("Partial");
 		_job.LastRunStatus.ShouldBe(JobRunStatus.Aborted);
+		_messages.ShouldBeEmpty();
 		(_job.NextRunUtc > scheduled).ShouldBeTrue();
 		await _blue.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
 		await _mastodon.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
@@ -281,6 +303,11 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		await Dispatcher(handler).RunDueJobsAsync();
 
 		_history.Single().Status.ShouldBe("Partial");
+		var message = _messages.Single();
+		message.ShouldContain(_history.Single().Id);
+		message.ShouldContain("Do not replay");
+		message.ShouldNotContain("/retry");
+		message.ShouldNotContain("confirmNotPublished");
 		await _blue.ReceivedWithAnyArgs(1).PostThreadAsync(default!, default);
 	}
 
@@ -292,7 +319,152 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		await _service.PostAsync(new SocialPost { Text = "immediate" });
 
 		_history.Single().Kind.ShouldBe("Immediate");
+		_messages.ShouldBeEmpty();
 		await _mastodon.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
+	}
+
+	[Fact]
+	public async Task GroupsFinalFailuresByHistoryId_GivenDifferentLastAttempts()
+	{
+		SetResults(_blue, "AUTH_FAILED");
+		SetResults(_mastodon, "RATE_LIMITED");
+
+		await Dispatcher().RunDueJobsAsync();
+
+		_job.LastRunStatus.ShouldBe(JobRunStatus.Failed);
+		var message = _messages.Single();
+		message.ShouldContain($"POST /api/social-posts/history/{_history[0].Id}/retry{Environment.NewLine}{{\"platforms\":[\"bluesky\"]}}");
+		message.ShouldNotContain(_history[1].Id);
+		message.ShouldContain($"POST /api/social-posts/history/{_history[2].Id}/retry{Environment.NewLine}{{\"platforms\":[\"mastodon\"]}}");
+		message.ShouldContain("AUTH_FAILED");
+		message.ShouldContain("RATE_LIMITED");
+		await _email.Received(1).SendPostFailureNotificationAsync("job:daily", message,
+			Arg.Is<IDictionary<string, string>>(c => c != null && c["RunId"] == _history[0].Job!.RunId && c["Attempts"] == "3"),
+			Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task SeparatesConfirmationAndExcludesPrivateData_GivenUncertainDelivery()
+	{
+		_blue.PostAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<UploadedImage>>(), Arg.Any<CancellationToken>())
+			.Returns(new PlatformPostResult
+			{
+				Platform = "bluesky",
+				Success = false,
+				ErrorCode = "PLATFORM_ERROR",
+				ErrorMessage = "Bearer private-token",
+				Error = new IOException("private-exception")
+			});
+		SetResults(_mastodon, "AUTH_FAILED");
+
+		await Dispatcher().RunDueJobsAsync();
+
+		var message = _messages.Single();
+		message.ShouldContain("""{"platforms":["mastodon"]}""");
+		message.ShouldContain("""{"platforms":["bluesky"],"confirmNotPublished":true}""");
+		message.ShouldContain("verifying the post is absent");
+		message.ShouldNotContain("private");
+		message.ShouldNotContain("Use async");
+	}
+
+	[Fact]
+	public async Task SendsOneSummary_GivenMultipleUnresolvedFeedEntries()
+	{
+		_feed.ReadEntriesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([Entry("one"), Entry("two")]);
+		_downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>())
+			.Returns(new ImageData { Content = [1], ContentType = "image/jpeg", AltText = "test" });
+		SetResults(_blue, "AUTH_FAILED", null);
+		SetResults(_mastodon, null, "AUTH_FAILED");
+
+		await FeedDispatcher().RunDueJobsAsync();
+
+		var message = _messages.Single();
+		_history.Count.ShouldBe(2);
+		foreach (var post in _history)
+		{
+			message.ShouldContain(post.Id);
+			message.ShouldContain(post.Job!.PublicationId!);
+		}
+		message.ShouldNotContain("example.org");
+	}
+
+	[Fact]
+	public async Task SuppressesLegacySatelliteAlert_GivenRetryExhaustion()
+	{
+		var client = Substitute.For<INasaGibsClient>();
+		client.GetSnapshotAsync(Arg.Any<GibsSnapshotRequest>(), Arg.Any<CancellationToken>())
+			.Returns(new GibsSnapshotEntry([1], new DateOnly(2026, 12, 19), NasaGibsOptions.Noaa21, 100, 100, "image/jpeg"));
+		var satellite = new NasaGibsPostService(client, _service, Options.Create(new NasaGibsOptions()),
+			NullLogger<NasaGibsPostService>.Instance, _email);
+		var handler = new SatelliteJobHandler(satellite, NullLogger<SatelliteJobHandler>.Instance);
+		_job.JobType = handler.JobType;
+		_job.ArgumentsJson = null;
+		SetResults(_mastodon, "RATE_LIMITED");
+
+		await Dispatcher(handler).RunDueJobsAsync();
+
+		var message = _messages.Single();
+		message.ShouldContain("satellite");
+		message.ShouldContain(_history.Last().Id);
+	}
+
+	[Fact]
+	public async Task OmitsRetryRequest_GivenMissingSnapshot()
+	{
+		_store.UploadAsync(Arg.Any<string>(), 0, Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+			.ThrowsAsync(new IOException("private storage error"));
+		SetResults(_mastodon, "AUTH_FAILED");
+
+		await Dispatcher().RunDueJobsAsync();
+
+		var message = _messages.Single();
+		message.ShouldContain(_history.Single().Id);
+		message.ShouldContain("No history retry");
+		message.ShouldNotContain("/retry");
+		message.ShouldNotContain("private");
+	}
+
+	[Fact]
+	public async Task ReportsFailureWithoutInventingId_GivenHistoryWriteFailure()
+	{
+		_repository.AddAsync(Arg.Any<PostHistoryDetails>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("offline"));
+		SetResults(_mastodon, "AUTH_FAILED");
+
+		await Dispatcher().RunDueJobsAsync();
+
+		var message = _messages.Single();
+		message.ShouldContain("mastodon");
+		message.ShouldContain("Posting history ID unavailable");
+		message.ShouldNotContain("/api/");
+		await _blue.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
+	}
+
+	[Fact]
+	public async Task StillReportsFinalDeliveryFailures_GivenRunHistoryOutage()
+	{
+		_runs.AddAsync(Arg.Any<JobRunRecord>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("offline"));
+		SetResults(_mastodon, "AUTH_FAILED");
+
+		await Should.ThrowAsync<IOException>(() => Dispatcher().RunDueJobsAsync());
+
+		_messages.Single().ShouldContain(_history.Single().Id);
+		await _blue.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
+		await _mastodon.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
+	}
+
+	[Fact]
+	public async Task PreservesPartialResult_GivenEmailFailure()
+	{
+		SetResults(_mastodon, "RATE_LIMITED");
+		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Any<string>(),
+			Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("SMTP unavailable"));
+
+		await Dispatcher().RunDueJobsAsync();
+
+		_job.LastRunStatus.ShouldBe(JobRunStatus.Succeeded);
+		_job.LastRunError.ShouldNotBeNull().ShouldContain("mastodon");
+		await _blue.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
+		await _mastodon.ReceivedWithAnyArgs(3).PostAsync(default!, default!, default);
 	}
 
 	private JobDispatcher Dispatcher(IScheduledJobHandler? handler = null)
@@ -300,7 +472,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		var service = new TipOfDayService(_tips, _service, Options.Create(new TipOfDayOptions()), NullLogger<TipOfDayService>.Instance);
 		handler ??= new TipOfDayJobHandler(service, NullLogger<TipOfDayJobHandler>.Instance);
 		return new JobDispatcher(_jobs, _runs, new JobHandlerRegistry([handler]), Options.Create(new JobSchedulerOptions()),
-			TimeProvider.System, NullLogger<JobDispatcher>.Instance);
+			TimeProvider.System, NullLogger<JobDispatcher>.Instance, _email);
 	}
 
 	private JobDispatcher FeedDispatcher(bool reminders = false)
@@ -313,7 +485,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 			EnableReminderPosts = reminders,
 			TableStorage = new BlogPromotionTableStorageOptions { ConnectionString = "UseDevelopmentStorage=true" }
 		});
-		var service = new BlogPromotionOrchestrator(_feed, _promotions, _service, options, NullLogger<BlogPromotionOrchestrator>.Instance);
+		var service = new BlogPromotionOrchestrator(_feed, _promotions, _service, options, NullLogger<BlogPromotionOrchestrator>.Instance, _email);
 		return Dispatcher(new RssPromotionJobHandler(service, NullLogger<RssPromotionJobHandler>.Instance));
 	}
 
