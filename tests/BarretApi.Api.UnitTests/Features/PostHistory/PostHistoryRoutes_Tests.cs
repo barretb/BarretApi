@@ -15,6 +15,7 @@ using Shouldly;
 
 namespace BarretApi.Api.UnitTests.Features.PostHistory;
 
+[Collection<FastEndpointsCollection>]
 public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 {
 	private const string Path = "/api/social-posts/history";
@@ -87,6 +88,7 @@ public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 			CompletedAtUtc = DateTimeOffset.UtcNow,
 			Text = "tip",
 			Kind = "Automated",
+			Job = new PostingJobDetails("daily", "run-1", "Scheduled", 2) { PublicationId = "publication-1" },
 			Source = "tip-of-day",
 			Status = "Succeeded",
 			Hashtags = [],
@@ -100,8 +102,10 @@ public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 		var details = await _client.GetFromJsonAsync<GetPostHistoryResponse>(Path + "/" + Id);
 
 		page!.Posts.Single().Id.ShouldBe(Id);
+		page.Posts.Single().Job!.PublicationId.ShouldBe("publication-1");
 		page.ContinuationToken.ShouldBe("next");
 		details!.Post.Results.Single().PostId.ShouldBe("posted");
+		details.Post.Job.ShouldBe(post.Job);
 		await _repository.Received(1).ListAsync(Arg.Is<PostHistoryQuery>(q => q != null && q.Kind == "Automated"
 			&& q.Platform == "bluesky" && q.Status == "Succeeded" && q.JobName == "daily"
 			&& q.Source == "tip-of-day" && q.PageSize == 5 && q.ContinuationToken == Id), Arg.Any<CancellationToken>());

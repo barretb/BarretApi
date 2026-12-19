@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using BarretApi.Api.Auth;
 using BarretApi.Api.Features.Jobs;
 using BarretApi.Core.Configuration;
@@ -27,6 +27,7 @@ namespace BarretApi.Api.UnitTests.Features.Jobs;
 /// literal route wins regardless of registration order. This test exercises the real route
 /// table end-to-end to confirm that holds for this app's FastEndpoints setup.
 /// </summary>
+[Collection<FastEndpointsCollection>]
 public sealed class JobTypesRoute_Precedence_Tests : IAsyncDisposable
 {
     private const string ApiKey = "route-precedence-test-key";

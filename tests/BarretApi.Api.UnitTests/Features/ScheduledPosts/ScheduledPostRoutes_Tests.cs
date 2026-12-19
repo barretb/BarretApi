@@ -18,6 +18,7 @@ using Shouldly;
 
 namespace BarretApi.Api.UnitTests.Features.ScheduledPosts;
 
+[Collection<FastEndpointsCollection>]
 public sealed class ScheduledPostRoutes_Tests : IAsyncDisposable
 {
 	private const string Key = "post-management-test-key";
