@@ -1,0 +1,3 @@
+[*.cs]
+# Keep xUnit v3's test cancellation advice visible while allowing tests of default tokens.
+dotnet_diagnostic.xUnit1051.severity = suggestion

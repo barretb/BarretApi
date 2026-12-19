@@ -1,6 +1,8 @@
 # BarretApi
 
-A cross-platform social-media posting API built with .NET 10, Aspire, and FastEndpoints. Publish to **Bluesky**, **Mastodon**, and **LinkedIn** from a single request, with automatic threading for long posts and automated blog promotion from an RSS feed.
+BarretApi uses .NET 11, Aspire 17, and FastEndpoints. Publish to **Bluesky**,
+**Mastodon**, and **LinkedIn** in a single request, with automatic threading
+for long posts and automated blog promotion from an RSS feed.
 
 ## Table of Contents
 
@@ -64,14 +66,15 @@ tests/
 
 ### Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
+- [Aspire 17 CLI](https://aspire.dev/get-started/install-cli/) for local runs
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for Azurite table storage in development)
 
 ### Run
 
 ```bash
 # Start with Aspire AppHost (recommended — provisions Azurite automatically)
-dotnet run --project src/BarretApi.AppHost/BarretApi.AppHost.csproj
+aspire start --apphost src/BarretApi.AppHost/BarretApi.AppHost.csproj
 
 # Or run the API project directly (requires manual configuration)
 dotnet run --project src/BarretApi.Api/BarretApi.Api.csproj
@@ -80,8 +83,8 @@ dotnet run --project src/BarretApi.Api/BarretApi.Api.csproj
 ### Build & Test
 
 ```bash
-dotnet build
-dotnet test
+dotnet build BarretApi.slnx -c Release
+dotnet test --solution BarretApi.slnx -c Release --no-build
 ```
 
 Swagger UI is available in development at the root URL when running the API.
@@ -2363,17 +2366,25 @@ Rate limiting is **always active** when email notifications are enabled. No addi
 
 ## Deployment
 
-The deployment workflow runs the solution tests in Release configuration before publishing. A failing test prevents deployment.
+Pushing to `main` triggers `.github/workflows/main_barretapi.yml`. You can also
+start it manually with `workflow_dispatch`. The workflow builds the full
+solution with the .NET 11 SDK and runs the xUnit v3 tests in Release mode
+using Microsoft.Testing.Platform. A failing test prevents deployment.
 
-Pushing to `main` builds, publishes, and deploys the API to the `barretapi` Azure Web App in resource group `generalapps` (App Service plan `as-generalapps`, East US) via `.github/workflows/main_barretapi.yml`. The workflow can also be triggered by hand with `workflow_dispatch`. Azure authentication uses OIDC federated credentials (`azure/login@v2`) through the user-assigned managed identity `id-barretapi-deploy`, which holds **Website Contributor** on the Web App — there is no publish profile or password secret, only the client/tenant/subscription IDs.
+The workflow deploys the framework-dependent API to the `barretapi` Azure Web
+App in `generalapps`. It then checks the Linux runtime and switches it to
+`dotnet|11` if needed. Changing the runtime restarts the app.
 
-The workflow passes `resource-group-name: generalapps` to the deploy step so the target stays unambiguous; Web App names are only unique per resource group.
+Azure authentication uses OIDC federated credentials through `azure/login@v3`.
+The user-assigned managed identity `id-barretapi-deploy` has the **Website
+Contributor** role on the Web App. GitHub stores the client, tenant, and
+subscription IDs. Deployment requires no publish profile or password.
 
 ### Azure resources
 
 | Resource | Name | Resource group | Notes |
 |---|---|---|---|
-| Web App | `barretapi` | `generalapps` | Linux, .NET 10, Always On, system-assigned managed identity |
+| Web App | `barretapi` | `generalapps` | Linux, .NET 11, Always On, system-assigned managed identity |
 | App Service plan | `as-generalapps` | `generalapps` | Basic B1, East US |
 | Storage account | `stgeneralapps` | `generalapps` | All tables and blob containers. The Web App's managed identity has **Storage Table Data Contributor** and **Storage Blob Data Contributor**; settings ending in `AccountEndpoint` rely on those roles, settings ending in `ConnectionString` use the account key. |
 | Deploy identity | `id-barretapi-deploy` | `generalapps` | Federated credential for `repo:barretb/BarretApi:ref:refs/heads/main` |
@@ -2391,7 +2402,7 @@ Build and deploy are a single job. They were split so the publish output could c
 CI runs the full test suite before publishing, but running it locally before pushing catches failures sooner:
 
 ```bash
-dotnet test
+dotnet test --solution BarretApi.slnx -c Release
 ```
 
 ### Self-hosted runner

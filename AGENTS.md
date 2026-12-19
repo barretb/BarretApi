@@ -6,7 +6,7 @@ BarretApi publishes and schedules posts to Bluesky, Mastodon and LinkedIn. The F
 
 ## Target Framework & Language
 
-- **Framework**: .NET 10.0 (`net10.0`), Aspire 13
+- **Framework**: .NET 11.0 (`net11.0`), Aspire 17
 - **Language Version**: Latest C# features enabled
 - **Nullable Reference Types**: Enabled project-wide
 - **Implicit Usings**: Enabled
@@ -138,7 +138,7 @@ When documenting configuration parameters in README.md or other documentation:
 - Use async/await for I/O-bound operations
 - Keep methods short and focused; ideally under 20 lines
 - Keep argument lists short; consider using parameter objects if more than 4 parameters are needed
-- Prefer the `REPR` pattern for API design with FastEndpoints version 7.x or greater
+- Prefer the `REPR` pattern for API design with FastEndpoints version 9.x or greater
 - Use Domain-Driven Design (DDD) principles where applicable
 - Use `*Request` and `*Response` suffixes for API layer messages
 - Use `*Command` and `*Query` suffixes for use case layer messages
@@ -153,7 +153,7 @@ When documenting configuration parameters in README.md or other documentation:
 When creating new projects in `src/` or `tests/`:
 
 1. Production projects go in `src/`, test projects in `tests/`.
-2. Test projects should use `xUnit`.
+2. Test projects should use xUnit v3 with Microsoft.Testing.Platform.
 
 ### Building & Running
 

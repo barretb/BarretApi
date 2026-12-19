@@ -7,10 +7,13 @@
 # Docs for the Azure Web Apps Deploy action: https://github.com/Azure/webapps-deploy
 # More GitHub Actions for Azure: https://github.com/Azure/actions
 
-name: Build and deploy ASP.Net Core app to Azure Web App - barretapi
+name: Build and deploy ASP.NET Core app to Azure Web App - barretapi
 
 env:
   API_PROJECT_PATH: src/BarretApi.Api/BarretApi.Api.csproj
+  AZURE_WEBAPP_NAME: barretapi
+  AZURE_RESOURCE_GROUP: generalapps
+  AZURE_LINUX_RUNTIME: 'dotnet|11'
   PUBLISH_PATH: ${{ github.workspace }}/publish
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
@@ -39,21 +42,21 @@ jobs:
       contents: read # Required for actions/checkout
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set up .NET Core
-        uses: actions/setup-dotnet@v4
+      - name: Set up .NET 11
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.x'
+          dotnet-version: '11.0.x'
 
-      - name: Restore API project
-        run: dotnet restore ${{ env.API_PROJECT_PATH }}
+      - name: Restore solution
+        run: dotnet restore BarretApi.slnx
 
-      - name: Build API project
-        run: dotnet build ${{ env.API_PROJECT_PATH }} --configuration Release --no-restore
+      - name: Build solution
+        run: dotnet build BarretApi.slnx --configuration Release --no-restore
 
       - name: Test solution before publishing
-        run: dotnet test BarretApi.slnx --configuration Release
+        run: dotnet test --solution BarretApi.slnx --configuration Release --no-build
 
       # --cleanDestinationDir has no dotnet equivalent and the runner workspace
       # persists between runs, so clear stale output rather than publishing over
@@ -64,7 +67,7 @@ jobs:
           dotnet publish ${{ env.API_PROJECT_PATH }} --configuration Release --no-build --output ${{ env.PUBLISH_PATH }}
 
       - name: Login to Azure
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_ECD6B051F2604642B002A9B4EC4C741A }}
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_AC86E123C3D748C58D70C2AEC73FBCC9 }}
@@ -74,9 +77,18 @@ jobs:
         id: deploy-to-webapp
         uses: azure/webapps-deploy@v3
         with:
-          app-name: 'barretapi'
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
           # Pin the resource group: Web App names are only unique per
           # resource group.
-          resource-group-name: 'generalapps'
+          resource-group-name: ${{ env.AZURE_RESOURCE_GROUP }}
           slot-name: 'Production'
           package: ${{ env.PUBLISH_PATH }}
+
+      # Change stacks only after the new package is in place. A stack change restarts the app.
+      - name: Ensure App Service uses .NET 11
+        run: |
+          current=$(az webapp config show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" --query linuxFxVersion -o tsv)
+          if [ "$current" != "$AZURE_LINUX_RUNTIME" ]; then
+            az webapp config set --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" \
+              --linux-fx-version "$AZURE_LINUX_RUNTIME" --output none
+          fi

@@ -28,6 +28,8 @@ public sealed class CronSchedule
 				!period.EndsWith('d') ||
 				!int.TryParse(period.AsSpan(0, period.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var days) ||
 				days is < 1 or > 366 ||
+				// .NET 11 normalizes 24:00 to the following day, shifting the interval anchor.
+				start.EndsWith("T24:00", StringComparison.Ordinal) ||
 				!DateTime.TryParseExact(start, "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
 			{
 				return null;
