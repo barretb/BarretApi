@@ -1,6 +1,7 @@
 ﻿using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.ServiceDiscovery;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using System.Reflection;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -109,22 +111,29 @@ public static class Extensions
         return builder;
     }
 
-    public static WebApplication MapDefaultEndpoints(this WebApplication app)
-    {
-        // Adding health checks endpoints to applications in non-development environments has security implications.
-        // See https://aka.ms/dotnet/aspire/healthchecks for details before enabling these endpoints in non-development environments.
-        if (app.Environment.IsDevelopment())
-        {
-            // All health checks must pass for app to be considered ready to accept traffic after starting
-            app.MapHealthChecks(HealthEndpointPath);
+	public static WebApplication MapDefaultEndpoints(this WebApplication app)
+	{
+		// Expose only the aggregate status and build revision, never dependency details.
+		var version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+		var revision = version?.InformationalVersion.Split('+', 2).ElementAtOrDefault(1);
+		app.MapHealthChecks(HealthEndpointPath, new HealthCheckOptions
+		{
+			ResponseWriter = (context, report) =>
+			{
+				context.Response.ContentType = "text/plain; charset=utf-8";
+				return context.Response.WriteAsync($"{report.Status} {revision}".TrimEnd());
+			}
+		});
 
-            // Only health checks tagged with the "live" tag must pass for app to be considered alive
-            app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
-            {
-                Predicate = r => r.Tags.Contains("live")
-            });
-        }
+		if (app.Environment.IsDevelopment())
+		{
+			// Only health checks tagged with the "live" tag must pass for app to be considered alive
+			app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
+			{
+				Predicate = r => r.Tags.Contains("live")
+			});
+		}
 
-        return app;
-    }
+		return app;
+	}
 }

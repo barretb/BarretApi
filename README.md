@@ -2380,6 +2380,21 @@ The user-assigned managed identity `id-barretapi-deploy` has the **Website
 Contributor** role on the Web App. GitHub stores the client, tenant, and
 subscription IDs. Deployment requires no publish profile or password.
 
+### Deployment health check
+
+After deployment, GitHub Actions polls the App Service hostname over HTTPS.
+The public `GET /health` endpoint returns the aggregate health status and the
+build's Git commit. The workflow requires HTTP 200 and `Healthy <commit>`
+for the exact revision it deployed. This checks that the API is responding
+without making social posts or requiring an API key. It does not test storage
+or external social platforms.
+
+Each request has a ten-second timeout. The workflow waits ten seconds between
+attempts and allows six minutes for startup. If the check still fails, it
+restarts the Web App once and repeats the same check. A failed restart or a
+second timeout fails the workflow. Inspect App Service startup logs with
+`az webapp log startup show -g generalapps -n barretapi` to diagnose failures.
+
 ### Azure resources
 
 | Resource | Name | Resource group | Notes |

@@ -36,7 +36,8 @@ jobs:
   # keeps the publish output on disk and hands it straight to the deploy step.
   build_and_deploy:
     runs-on: [self-hosted, Linux, X64, barretapi]
-    timeout-minutes: 20
+    # Allow two six-minute warmups in addition to build and deployment time.
+    timeout-minutes: 35
     permissions:
       id-token: write # Required for requesting the OIDC JWT used by azure/login
       contents: read # Required for actions/checkout
@@ -53,7 +54,7 @@ jobs:
         run: dotnet restore BarretApi.slnx
 
       - name: Build solution
-        run: dotnet build BarretApi.slnx --configuration Release --no-restore
+        run: dotnet build BarretApi.slnx --configuration Release --no-restore -p:SourceRevisionId="$GITHUB_SHA"
 
       - name: Test solution before publishing
         run: dotnet test --solution BarretApi.slnx --configuration Release --no-build
@@ -92,3 +93,7 @@ jobs:
             az webapp config set --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" \
               --linux-fx-version "$AZURE_LINUX_RUNTIME" --output none
           fi
+
+      - name: Verify deployed API and restart once if unhealthy
+        timeout-minutes: 15
+        run: bash .github/scripts/verify-deployment.sh
