@@ -1,4 +1,4 @@
-using System.ServiceModel.Syndication;
+﻿using System.ServiceModel.Syndication;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -15,7 +15,8 @@ namespace BarretApi.Infrastructure.Services;
 public sealed partial class RssBlogFeedReader(
     HttpClient httpClient,
     IOptions<BlogPromotionOptions> blogPromotionOptions,
-    ILogger<RssBlogFeedReader> logger) : IBlogFeedReader
+    ILogger<RssBlogFeedReader> logger,
+    YouTubeUploadsClient? youtube = null) : IBlogFeedReader
 {
     private const string BarretNamespace = "https://barretblake.dev/ns/";
     private const string MediaNamespace = "http://search.yahoo.com/mrss/";
@@ -26,6 +27,7 @@ public sealed partial class RssBlogFeedReader(
     private readonly HttpClient _httpClient = httpClient;
     private readonly BlogPromotionOptions _options = blogPromotionOptions.Value;
     private readonly ILogger<RssBlogFeedReader> _logger = logger;
+    private readonly YouTubeUploadsClient? _youtube = youtube;
 
     public async Task<IReadOnlyList<BlogFeedEntry>> ReadEntriesAsync(CancellationToken cancellationToken = default)
     {
@@ -40,6 +42,11 @@ public sealed partial class RssBlogFeedReader(
         ArgumentException.ThrowIfNullOrWhiteSpace(feedUrl);
 
         var uri = new Uri(feedUrl);
+        if (_youtube is not null && await _youtube.TryReadAsync(uri, cancellationToken) is { } uploads)
+        {
+            return uploads;
+        }
+
         using var stream = await _httpClient.GetStreamAsync(uri, cancellationToken);
         return ParseFeed(stream);
     }
@@ -248,7 +255,7 @@ public sealed partial class RssBlogFeedReader(
         return ExtractInlineHashtags(ReadMediaDescription(item));
     }
 
-    private static IReadOnlyList<string> ExtractInlineHashtags(string? text)
+    internal static IReadOnlyList<string> ExtractInlineHashtags(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {

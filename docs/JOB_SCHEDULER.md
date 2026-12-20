@@ -532,6 +532,10 @@ The list is sorted alphabetically, not by registration order.
 
 Every field on every `Arguments` record is optional except `tip-of-day`'s `category`. Omitting all of them (`argumentsJson: null`) is valid for every type except `tip-of-day`, and for `rss-random` falls back to `BlogPromotion:FeedUrl` if `feedUrl` is not supplied (the job fails if neither is set).
 
+YouTube channel jobs keep their existing RSS URLs and schedules. With the
+[YouTube key](../README.md#youtube-data-api-v3) configured, the feed reader
+checks the uploads playlist first and falls back to RSS on failure.
+
 Existing `rss-random` jobs automatically exclude articles delivered by an
 archive post within the last 180 days. Override `cooldownDays` in the job
 arguments or set it to zero to disable the filter. When all candidates are

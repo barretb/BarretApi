@@ -946,6 +946,32 @@ All fields are optional. When the body is omitted entirely, the endpoint uses th
 | `header` | `string` | No | _(none)_ | Text prepended to every post (initial and reminder). Separated from the post body by a blank line. |
 | `recentDaysWindow` | `int` | No | Server config | Number of days back to look for posts to promote. Must be greater than 0 when provided. Overrides the configured `RecentDaysWindow`. |
 
+#### YouTube channel uploads
+
+Use the existing `rss-promotion` job or endpoint with an HTTPS YouTube
+channel feed URL. The [optional YouTube key](#youtube-data-api-v3) enables
+the Data API as the primary source. No job edits are required.
+
+```json
+{
+  "feedUrl": "https://www.youtube.com/feeds/videos.xml?channel_id=UCaciQifLSjfFijQUHrfA6yg",
+  "header": "A new video on my YouTube channel...",
+  "recentDaysWindow": 3
+}
+```
+
+The reader looks up the channel's uploads playlist and caches its ID for
+24 hours. Each poll reads the first page of up to 50 items. Public uploads
+use the video's publication date, title, watch URL, thumbnail, description
+and inline hashtags. The promotion window and caption rules stay the same.
+Both sources use `yt:video:VIDEO_ID` for duplicate detection.
+
+With no key, the reader uses RSS directly. If the API request fails, times
+out or returns unusable metadata, the reader tries the original RSS URL.
+An empty list of public uploads is a successful check. If both sources
+fail, normal job retries and failure notifications apply. The same reader
+also serves `rss-random`. Other feed URLs keep their existing behavior.
+
 #### Example — Default Feed (No Body)
 
 ```http
@@ -2511,6 +2537,29 @@ Settings shown with `—` for the Aspire parameter are hardcoded in the AppHost 
 | Config Key | Aspire Parameter | Environment Variable | Required | Description |
 |---|---|---|---|---|
 | `Auth:ApiKey` | `auth-api-key` | `Auth__ApiKey` | Yes | The API key clients must send in the `X-Api-Key` header. |
+
+### YouTube Data API v3
+
+|Config Key|Aspire Parameter|Environment Variable|Required|Default|Description|
+|---|---|---|---|---|---|
+|`YouTube:ApiKey`|`youtube-api-key`|`YouTube__ApiKey`|No|—|Public uploads|
+
+1. Enable [YouTube Data API v3][yt-api] in your Google Cloud project.
+2. [Create an API key][yt-key] and restrict it to YouTube Data API v3.
+3. In Azure App Service, open **barretapi → Settings → Environment
+   variables → App settings**. Add `YouTube__ApiKey` with the key as its
+   value, then apply the changes. Keep the secret out of job arguments.
+4. After the next poll, check logs for `public uploads from YouTube Data API`
+   or `Falling back to RSS`. A successful job can use either source.
+
+For local runs, set `Parameters:youtube-api-key` in the AppHost user secrets.
+With the playlist ID cached, a 15-minute schedule normally uses one
+[playlist request][yt-playlist] per poll, about 96 quota units per day
+plus playlist lookups and retries.
+
+[yt-api]: https://console.cloud.google.com/apis/library/youtube.googleapis.com
+[yt-key]: https://developers.google.com/youtube/data/guides/authentication
+[yt-playlist]: https://developers.google.com/youtube/data/guides/implementation/videos
 
 ### Blog Promotion (RSS)
 

@@ -120,6 +120,14 @@ builder.Services.AddHttpClient("LinkedInOAuth", (sp, client) =>
 builder.Services.AddSingleton<ILinkedInTokenStore, AzureTableLinkedInTokenStore>();
 
 builder.Services.AddHttpClient<ImageDownloadService>();
+builder.Services.Configure<YouTubeOptions>(builder.Configuration.GetSection(YouTubeOptions.SectionName));
+builder.Services.AddHttpClient<YouTubeUploadsClient>()
+	.RedactLoggedHeaders([YouTubeUploadsClient.ApiKeyHeader])
+	.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+	{
+		AllowAutoRedirect = false,
+		PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+	});
 builder.Services.AddHttpClient<IBlogFeedReader, RssBlogFeedReader>();
 
 builder.Services.AddSingleton<ISocialPlatformClient>(sp =>
