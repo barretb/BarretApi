@@ -1,3 +1,4 @@
+﻿using Azure;
 using Azure.Data.Tables;
 using BarretApi.Core.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -5,134 +6,91 @@ using Microsoft.Extensions.Logging;
 namespace BarretApi.Infrastructure.Services;
 
 public sealed class AzureTableEmailRateLimiter(
-    TableServiceClient tableServiceClient,
-    ILogger<AzureTableEmailRateLimiter> logger) : IEmailRateLimiter
+	TableServiceClient storage,
+	TimeProvider clock,
+	ILogger<AzureTableEmailRateLimiter> logger) : IEmailRateLimiter
 {
-    private const string TableName = "EmailRateLimit";
-    private const string PartitionKey = "PostTypeNotifications";
+	private const string Partition = "PostTypeNotifications";
+	private readonly TableClient _table = storage.GetTableClient("EmailRateLimit");
+	private readonly TimeProvider _clock = clock;
+	private readonly ILogger<AzureTableEmailRateLimiter> _logger = logger;
+	private volatile bool _ready;
 
-    private readonly TableServiceClient _tableServiceClient = tableServiceClient;
-    private readonly ILogger<AzureTableEmailRateLimiter> _logger = logger;
+	public async Task<bool> TrySendAsync(string key, Func<CancellationToken, Task> sendAsync, CancellationToken cancellationToken = default)
+	{
+		var reservation = await TryReserveAsync(key, cancellationToken);
+		if (reservation is null)
+		{
+			return false;
+		}
 
-    public async Task<bool> CanSendEmailAsync(string postType, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var tableClient = await GetTableClientAsync(cancellationToken);
-            var entity = await GetRateLimitEntityAsync(tableClient, postType, cancellationToken);
+		var accepted = false;
+		try
+		{
+			await sendAsync(cancellationToken);
+			accepted = true;
+			return true;
+		}
+		finally
+		{
+			// The request can be cancelled after SMTP accepts the message.
+			await FinishAsync(reservation, accepted);
+		}
+	}
 
-            if (entity is null)
-            {
-                return true;
-            }
+	private async Task<TableEntity?> TryReserveAsync(string key, CancellationToken ct)
+	{
+		if (!_ready)
+		{
+			await _table.CreateIfNotExistsAsync(ct);
+			_ready = true;
+		}
 
-            var now = DateTimeOffset.UtcNow;
-            var lastSent = entity.LastEmailSentUtc;
-            var daysSinceLastEmail = (now - lastSent).TotalDays;
+		var current = await _table.GetEntityIfExistsAsync<TableEntity>(Partition, key, cancellationToken: ct);
+		var row = current.HasValue ? current.Value! : new TableEntity(Partition, key);
+		var now = _clock.GetUtcNow();
+		if (row.GetDateTimeOffset("NextAllowedUtc") > now)
+		{
+			return null;
+		}
 
-            if (daysSinceLastEmail >= 1.0)
-            {
-                _logger.LogDebug(
-                    "Email rate limit check passed for {PostType}: {DaysSince:F2} days since last email",
-                    postType,
-                    daysSinceLastEmail);
-                return true;
-            }
+		// Reserve before SMTP so concurrent workers and restarts cannot double-send.
+		// A crash leaves a bounded hold even if the final write never runs.
+		row["NextAllowedUtc"] = now + IEmailRateLimiter.Window;
+		try
+		{
+			var response = current.HasValue
+				? await _table.UpdateEntityAsync(row, row.ETag, TableUpdateMode.Replace, ct)
+				: await _table.AddEntityAsync(row, ct);
+			row.ETag = response.Headers.ETag ?? throw new InvalidOperationException("Missing email reservation ETag.");
+			return row;
+		}
+		catch (RequestFailedException ex) when (ex.Status is 409 or 412)
+		{
+			return null;
+		}
+	}
 
-            _logger.LogInformation(
-                "Email rate limit reached for {PostType}: Last email sent {LastSent}, {HoursRemaining:F1} hours until next email allowed",
-                postType,
-                lastSent,
-                24 - (daysSinceLastEmail * 24));
-
-            return false;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error checking email rate limit for {PostType}, allowing email", postType);
-            return true;
-        }
-    }
-
-    public async Task RecordEmailSentAsync(string postType, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var tableClient = await GetTableClientAsync(cancellationToken);
-            var now = DateTimeOffset.UtcNow;
-
-            var entity = new EmailRateLimitEntity
-            {
-                PartitionKey = PartitionKey,
-                RowKey = SanitizePostType(postType),
-                PostType = postType,
-                LastEmailSentUtc = now,
-                EmailCount = await IncrementEmailCountAsync(tableClient, postType, cancellationToken)
-            };
-
-            await tableClient.UpsertEntityAsync(entity, TableUpdateMode.Replace, cancellationToken);
-
-            _logger.LogDebug(
-                "Recorded email sent for {PostType} at {Timestamp}",
-                postType,
-                now);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error recording email sent for {PostType}", postType);
-        }
-    }
-
-    private async Task<TableClient> GetTableClientAsync(CancellationToken cancellationToken)
-    {
-        var tableClient = _tableServiceClient.GetTableClient(TableName);
-        await tableClient.CreateIfNotExistsAsync(cancellationToken);
-        return tableClient;
-    }
-
-    private async Task<EmailRateLimitEntity?> GetRateLimitEntityAsync(
-        TableClient tableClient,
-        string postType,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var response = await tableClient.GetEntityAsync<EmailRateLimitEntity>(
-                PartitionKey,
-                SanitizePostType(postType),
-                cancellationToken: cancellationToken);
-
-            return response.Value;
-        }
-        catch (Azure.RequestFailedException ex) when (ex.Status == 404)
-        {
-            return null;
-        }
-    }
-
-    private async Task<int> IncrementEmailCountAsync(
-        TableClient tableClient,
-        string postType,
-        CancellationToken cancellationToken)
-    {
-        var existing = await GetRateLimitEntityAsync(tableClient, postType, cancellationToken);
-        return (existing?.EmailCount ?? 0) + 1;
-    }
-
-    private static string SanitizePostType(string postType)
-    {
-        return postType.Replace(" ", "_").Replace("/", "_").Replace("\\", "_");
-    }
-
-    private sealed class EmailRateLimitEntity : ITableEntity
-    {
-        public string PartitionKey { get; set; } = string.Empty;
-        public string RowKey { get; set; } = string.Empty;
-        public DateTimeOffset? Timestamp { get; set; }
-        public Azure.ETag ETag { get; set; }
-
-        public string PostType { get; set; } = string.Empty;
-        public DateTimeOffset LastEmailSentUtc { get; set; }
-        public int EmailCount { get; set; }
-    }
+	private async Task FinishAsync(TableEntity row, bool accepted)
+	{
+		try
+		{
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			if (accepted)
+			{
+				var now = _clock.GetUtcNow();
+				row["LastEmailSentUtc"] = now;
+				row["NextAllowedUtc"] = now + IEmailRateLimiter.Window;
+			}
+			else
+			{
+				row.Remove("NextAllowedUtc");
+			}
+			await _table.UpdateEntityAsync(row, row.ETag, TableUpdateMode.Replace, timeout.Token);
+		}
+		catch (Exception ex)
+		{
+			_logger.LogError(ex, "Unable to finalize email reservation for {Key}. SMTP accepted: {Accepted}", row.RowKey, accepted);
+		}
+	}
 }

@@ -319,15 +319,17 @@ public sealed class ScheduledSocialPostProcessor(
 			["Successful Platforms"] = platformResults.Count(r => r.Success).ToString()
 		};
 
+		var job = PostingJobScope.Current?.Details;
+		if (job is not null)
+		{
+			context["JobName"] = job.Name;
+			context["RunId"] = job.RunId;
+		}
 		await _emailNotificationService.SendPostFailureNotificationAsync(
-			"Scheduled Social Post",
+			job is null ? "Scheduled Social Post" : $"job:{job.Name}",
 			details.BuildEmail(errorDetails),
 			context,
 			cancellationToken);
-
-		_logger.LogInformation(
-			"Sent failure notification email for scheduled post {ScheduledPostId}",
-			record.ScheduledPostId);
 	}
 
 	internal static async Task<IReadOnlyList<ImageData>> LoadUploadsAsync(ScheduledSocialPostRecord record,

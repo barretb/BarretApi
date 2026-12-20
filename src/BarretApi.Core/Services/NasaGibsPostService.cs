@@ -152,10 +152,6 @@ public class NasaGibsPostService(
 			directFailures.BuildEmail(errorDetails),
 			context,
 			cancellationToken);
-
-		_logger.LogInformation(
-			"Sent failure notification email for NASA GIBS post with {FailureCount} failed platform(s)",
-			failures.Count);
 	}
 
 	private static string BuildWorldviewUrl(string layer, DateOnly date, double south, double west, double north, double east)

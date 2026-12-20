@@ -598,7 +598,8 @@ Schedules resolve against the job's `timeZoneId` using [Cronos](https://github.c
   Tip, APOD, satellite and random RSS jobs with mixed results still report
   `Succeeded` and increment `consecutiveFailureCount`. RSS promotion reports
   remaining errors as a failed run. Clean recovery resets the count to zero.
-  Jobs that fail before publishing still send the general failure alert.
+  Failures before publishing qualify for a general failure alert. All
+  alerts for a named job share a [four-hour limit](EMAIL_RATE_LIMITING.md).
 - **Claims protect scheduled occurrences.** A worker checks the job version
   before starting and again when reserving the next slot before publishing. A
   stale claim can be reclaimed when the job is due and `ClaimTimeoutMinutes`
@@ -644,7 +645,7 @@ Because both triggers invoke the same underlying services, a misbehaving job can
 Check, in order: is `JobScheduler:Enabled` set to `true`? Is Always On enabled on the Web App (see the callout at the top of this document)? Is the job itself `isEnabled: true` (`GET /api/jobs/{name}`)? Is `nextRunUtc` in the past — if so the tick loop should pick it up on its next pass (default every 30 seconds).
 
 **A job disabled itself.**
-If `isEnabled` flips to `false` on its own and `lastRunStatus` is `Failed`, check `lastRunError` — this happens when the job's `jobType` is no longer a registered handler, or its `cronExpression`/`timeZoneId` no longer parses (e.g. a typo introduced by a `PUT` that somehow bypassed validation, or a handler removed in a later deploy). This only auto-disables on the **scheduled** path — a manual run (`POST /api/jobs/{name}/run`) of a misconfigured job records a `Failed` run and leaves `isEnabled` alone, so you can safely use a manual run to check whether a job still works after a deploy. Either way a failure notification email is sent. Re-enable the job after fixing the underlying `jobType` or schedule.
+If `isEnabled` flips to `false` on its own and `lastRunStatus` is `Failed`, check `lastRunError` — this happens when the job's `jobType` is no longer a registered handler, or its `cronExpression`/`timeZoneId` no longer parses (e.g. a typo introduced by a `PUT` that somehow bypassed validation, or a handler removed in a later deploy). This only auto-disables on the **scheduled** path — a manual run (`POST /api/jobs/{name}/run`) of a misconfigured job records a `Failed` run and leaves `isEnabled` alone, so you can safely use a manual run to check whether a job still works after a deploy. Both paths use the job's four-hour alert limit. Re-enable the job after fixing the underlying `jobType` or schedule.
 
 **A job appears stuck with `isRunning: true`.**
 A worker can reclaim a due job after `ClaimTimeoutMinutes` (default 30). For a
@@ -652,6 +653,7 @@ job interrupted after reserving a publication, check `nextRunUtc` and posting
 history before starting another run.
 
 **No failure emails are arriving.**
+Check whether this job already sent an alert in the last four hours.
 Confirm `Email:Enabled` is `true` and SMTP is configured as described in
 [Email Notifications](../README.md#email-notifications). Check the final
 delivery outcome. The scheduler emails unresolved platforms even on partial

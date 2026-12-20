@@ -31,7 +31,7 @@ public sealed class SmtpEmailNotificationService(
             return EmailDeliveryStatus.Disabled;
         }
 
-        try
+        async Task SendAsync(CancellationToken ct)
         {
             using var smtpClient = new SmtpClient(_options.SmtpHost, _options.SmtpPort)
             {
@@ -43,7 +43,20 @@ public sealed class SmtpEmailNotificationService(
             message.From = new MailAddress(_options.FromAddress, _options.FromName);
             message.To.Add(_options.ToAddress);
 
-            await smtpClient.SendMailAsync(message, cancellationToken);
+            await smtpClient.SendMailAsync(message, ct);
+        }
+
+        try
+        {
+            if (errorDetails.TestNotice is not null)
+            {
+                await SendAsync(cancellationToken);
+            }
+            else if (!await _emailRateLimiter.TrySendAsync(postType, SendAsync, cancellationToken))
+            {
+                _logger.LogInformation("Suppressed a repeat failure alert for {PostType} within {Window}", postType, IEmailRateLimiter.Window);
+                return EmailDeliveryStatus.Suppressed;
+            }
 
             _logger.LogInformation("SMTP accepted the failure notification for {PostType}", postType);
             return EmailDeliveryStatus.Accepted;

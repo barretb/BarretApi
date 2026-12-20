@@ -308,11 +308,6 @@ public sealed class BlogPromotionOrchestrator(
             directFailures.BuildEmail(errorDetails),
             context,
             cancellationToken);
-
-        _logger.LogInformation(
-            "Sent failure notification email for blog promotion run {RunId} with {FailureCount} failure(s)",
-            summary.RunId,
-            summary.Failures.Count);
     }
 
     private void ValidateOptions()

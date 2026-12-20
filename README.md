@@ -685,9 +685,9 @@ your job name. Group attempts by `job.runId` and `job.publicationId`, then
 read the latest result for each platform in `job.attempt` order. A retry
 lists only the platforms attempted in that round.
 
-If any platform still fails, the scheduler sends one
-[failure email](#email-notifications) for the run, including partial
-deliveries. Use the history ID and request body next to each failure to
+If any platform still fails, the run qualifies for a
+[failure email](#email-notifications), including partial deliveries.
+Use the history ID and request body next to each failure to
 [retry that platform](#manual-retries-from-history).
 
 ### Test failure notification email
@@ -2589,11 +2589,21 @@ No API key required — NASA GIBS is publicly accessible.
 
 ### Email Notifications
 
-When enabled, the scheduler emails the configured recipient once per run
-with unresolved platform failures. This covers scheduled and manually
-triggered recurring jobs. A job can report `Succeeded` with partial delivery.
-An automatic retry that recovers all deliveries produces no delivery alert.
-Immediate requests and one-off queue processing keep their separate behavior.
+The scheduler sends **at most one failure email per named job every four
+hours**. The first failure after retries triggers an alert. For example,
+if the YouTube feed triggers an alert at 1:15 AM, another failure of that
+job can trigger an alert at 5:15 AM or later. The blog feed can still alert
+immediately, even though both use `rss-promotion`.
+
+Scheduled and manual runs share the window. It starts when SMTP accepts
+the email. Skipped alerts and successful runs leave the expiry unchanged.
+All job runs and delivery attempts are still recorded. Check
+`GET /api/jobs/{name}/runs` and posting history for suppressed failures.
+See [email rate limiting](docs/EMAIL_RATE_LIMITING.md) for storage details.
+
+A job can report `Succeeded` with partial delivery. An automatic retry
+that recovers all deliveries produces no delivery alert. The test
+notification endpoint bypasses the limit.
 
 Failure emails include an HTML view and a plain-text fallback. The HTML
 view groups failures by posting history ID and separates retries from

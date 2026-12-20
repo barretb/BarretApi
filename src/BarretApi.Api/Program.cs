@@ -157,28 +157,17 @@ builder.Services.AddSingleton<BuiltInJobSeeder>();
 builder.Services.AddHostedService<JobSchedulerHostedService>();
 builder.Services.AddSingleton<IEmailRateLimiter>(sp =>
 {
-	var useAzureStorage = !string.IsNullOrWhiteSpace(builder.Configuration["ScheduledSocialPosts:TableStorage:ConnectionString"])
-		|| !string.IsNullOrWhiteSpace(builder.Configuration["ScheduledSocialPosts:TableStorage:AccountEndpoint"]);
-
-	if (useAzureStorage)
+	var storage = sp.GetRequiredService<IOptions<ScheduledSocialPostOptions>>().Value.TableStorage;
+	var clock = sp.GetRequiredService<TimeProvider>();
+	if (string.IsNullOrWhiteSpace(storage.ConnectionString) && string.IsNullOrWhiteSpace(storage.AccountEndpoint))
 	{
-		var scheduledPostOptions = sp.GetRequiredService<IOptions<ScheduledSocialPostOptions>>();
-		var connectionString = scheduledPostOptions.Value.TableStorage.ConnectionString;
-		var accountEndpoint = scheduledPostOptions.Value.TableStorage.AccountEndpoint;
-
-		var tableServiceClient = !string.IsNullOrWhiteSpace(connectionString)
-			? new Azure.Data.Tables.TableServiceClient(connectionString)
-			: new Azure.Data.Tables.TableServiceClient(
-				new Uri(accountEndpoint),
-				new Azure.Identity.DefaultAzureCredential());
-
-		return new AzureTableEmailRateLimiter(
-			tableServiceClient,
-			sp.GetRequiredService<ILogger<AzureTableEmailRateLimiter>>());
+		return new InMemoryEmailRateLimiter(clock);
 	}
 
-	return new InMemoryEmailRateLimiter(
-		sp.GetRequiredService<ILogger<InMemoryEmailRateLimiter>>());
+	var client = !string.IsNullOrWhiteSpace(storage.ConnectionString)
+		? new Azure.Data.Tables.TableServiceClient(storage.ConnectionString)
+		: new Azure.Data.Tables.TableServiceClient(new Uri(storage.AccountEndpoint), new Azure.Identity.DefaultAzureCredential());
+	return new AzureTableEmailRateLimiter(client, clock, sp.GetRequiredService<ILogger<AzureTableEmailRateLimiter>>());
 });
 builder.Services.AddSingleton<IEmailNotificationService, SmtpEmailNotificationService>();
 builder.Services.AddDataProtection();

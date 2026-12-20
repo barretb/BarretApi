@@ -3,7 +3,8 @@
 ## Automated deliveries
 
 With [email enabled](../README.md#email-notifications), the scheduler sends
-one email per run with unresolved platform failures. This applies to tips,
+at most one failure email per named job in a rolling four-hour window.
+This [limit](EMAIL_RATE_LIMITING.md) applies to tips,
 APOD, satellite images, random RSS posts, feed promotions and reminders.
 An operator who triggers a recurring job manually gets the same behavior.
 The recipient is the configured notification address.
@@ -11,7 +12,7 @@ The recipient is the configured notification address.
 The summary arrives after the last applicable retry. A partial delivery
 can produce a `Succeeded` job status and still trigger an alert. A recovered
 platform is omitted. If the whole job fails before any delivery, the usual
-job failure message still applies. There is no daily suppression.
+job failure message shares the same four-hour window.
 
 ## Reading an alert
 

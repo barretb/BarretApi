@@ -4,5 +4,6 @@ public enum EmailDeliveryStatus
 {
 	Failed,
 	Disabled,
-	Accepted
+	Accepted,
+	Suppressed
 }

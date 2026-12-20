@@ -1,7 +1,12 @@
-namespace BarretApi.Core.Interfaces;
+﻿namespace BarretApi.Core.Interfaces;
 
 public interface IEmailRateLimiter
 {
-    Task<bool> CanSendEmailAsync(string postType, CancellationToken cancellationToken = default);
-    Task RecordEmailSentAsync(string postType, CancellationToken cancellationToken = default);
+	static TimeSpan Window => TimeSpan.FromHours(4);
+
+	/// <summary>
+	/// Reserves a slot before calling the sender. Returns false when suppressed.
+	/// The sender must throw if SMTP did not accept the message.
+	/// </summary>
+	Task<bool> TrySendAsync(string key, Func<CancellationToken, Task> sendAsync, CancellationToken cancellationToken = default);
 }

@@ -1,4 +1,7 @@
-# Email Rate Limiting Implementation - Change Summary
+# Historical email rate limiting changes
+
+This document describes the retired daily limit. See the
+[current four-hour policy](EMAIL_RATE_LIMITING.md) for production behavior.
 
 ## Overview
 Updated the email notification system to enforce a rate limit of **1 email per post type per 24 hours** to prevent email flooding when multiple failures occur.
