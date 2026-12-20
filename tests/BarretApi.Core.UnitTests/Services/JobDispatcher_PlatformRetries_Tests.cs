@@ -51,7 +51,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		_repository.AddAsync(Arg.Do<PostHistoryDetails>(_history.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 		_store.UploadAsync(Arg.Any<string>(), 0, Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns("private/snapshot");
-		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Do<string>(_messages.Add),
+		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Do<FailureEmailDetails>(details => _messages.Add(details.ToPlainText())),
 			Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()).Returns(EmailDeliveryStatus.Accepted);
 		var resizer = Substitute.For<IImageResizer>();
 		resizer.ResizeToFit(Arg.Any<byte[]>(), Arg.Any<long>(), Arg.Any<long?>()).Returns(c => c.Arg<byte[]>());
@@ -338,7 +338,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		message.ShouldContain($"POST /api/social-posts/history/{_history[2].Id}/retry{Environment.NewLine}{{\"platforms\":[\"mastodon\"]}}");
 		message.ShouldContain("AUTH_FAILED");
 		message.ShouldContain("RATE_LIMITED");
-		await _email.Received(1).SendPostFailureNotificationAsync("job:daily", message,
+		await _email.Received(1).SendPostFailureNotificationAsync("job:daily", Arg.Is<FailureEmailDetails>(d => d.ToPlainText() == message),
 			Arg.Is<IDictionary<string, string>>(c => c != null && c["RunId"] == _history[0].Job!.RunId && c["Attempts"] == "3"),
 			Arg.Any<CancellationToken>());
 	}
@@ -456,7 +456,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 	public async Task PreservesPartialResult_GivenEmailFailure()
 	{
 		SetResults(_mastodon, "RATE_LIMITED");
-		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Any<string>(),
+		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Any<FailureEmailDetails>(),
 			Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("SMTP unavailable"));
 
 		await Dispatcher().RunDueJobsAsync();

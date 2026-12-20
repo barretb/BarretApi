@@ -434,7 +434,7 @@ public sealed class JobDispatcher(
             await _emailNotificationService.SendPostFailureNotificationAsync(
                 $"job:{job.Name}",
                 failures?.Any == true ? failures.BuildEmail()
-                    : run.ErrorMessage ?? "The job failed without reporting an error message.",
+                    : new FailureEmailDetails(run.ErrorMessage ?? "The job failed without reporting an error message."),
                 context,
                 cancellationToken);
         }

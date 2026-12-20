@@ -227,7 +227,7 @@ public sealed class JobDispatcher_Retry_Tests
 
         await _emailNotificationService.Received(1).SendPostFailureNotificationAsync(
             "job:daily-tip",
-            Arg.Is<string>(details => details!.Contains("always")),
+            Arg.Is<FailureEmailDetails>(details => details.Message.Contains("always")),
             Arg.Any<IDictionary<string, string>>(),
             Arg.Any<CancellationToken>());
     }
@@ -251,7 +251,7 @@ public sealed class JobDispatcher_Retry_Tests
     {
         _emailNotificationService.SendPostFailureNotificationAsync(
                 Arg.Any<string>(),
-                Arg.Any<string>(),
+                Arg.Any<FailureEmailDetails>(),
                 Arg.Any<IDictionary<string, string>>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromException<EmailDeliveryStatus>(new InvalidOperationException("smtp down")));

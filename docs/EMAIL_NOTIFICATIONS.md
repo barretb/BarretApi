@@ -15,6 +15,17 @@ job failure message still applies. There is no daily suppression.
 
 ## Reading an alert
 
+Each email includes HTML and plain text. In the HTML view, start with the
+history lookup for the affected post, then read the heading above each
+platform and error code.
+
+- **Retry after fixing the issue** — Send the JSON shown under the POST
+  path after correcting the cause of the failure.
+- **Verify before retrying** — Check each listed account for the post
+  before sending a request with `confirmNotPublished`.
+- **Do not retry** or **Manual review required** — Inspect the provider
+  and logs. These sections omit the retry request.
+
 Find the job name, run ID and attempt count in the message. The publication
 ID groups attempts for one post. Use the posting history ID next to each
 failed platform for its retry. An RSS run can contain several posts and
@@ -22,15 +33,15 @@ a single post can have several history IDs.
 
 For example, Bluesky might succeed immediately and Mastodon might still
 be rate limited after two retries. The alert includes this information
-for the final attempt, with the actual ID in each path.
+for the final attempt. The following excerpt uses example IDs.
 
 ```text
 tip-of-day (attempt 3)
 Publication ID: <publication-id>
-- mastodon (RATE_LIMITED)
 Posting history ID: <history-id>
 GET /api/social-posts/history/<history-id>
-Retry these failed platforms using the original content.
+- mastodon (RATE_LIMITED)
+Fix the reported issue, then retry these platforms using the original content.
 POST /api/social-posts/history/<history-id>/retry
 {"platforms":["mastodon"]}
 ```

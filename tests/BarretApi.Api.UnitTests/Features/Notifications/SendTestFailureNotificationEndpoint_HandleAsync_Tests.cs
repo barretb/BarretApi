@@ -85,7 +85,7 @@ public sealed class SendTestFailureNotificationEndpoint_HandleAsync_Tests : IAsy
 	[InlineData(EmailDeliveryStatus.Disabled, 503)]
 	public async Task ReportsActualOutcome_GivenEmptyAuthenticatedPost(EmailDeliveryStatus outcome, int code)
 	{
-		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Any<string>(),
+		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Any<FailureEmailDetails>(),
 			Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()).Returns(outcome);
 
 		using var response = await _client.PostAsync(Route, null);

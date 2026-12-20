@@ -146,7 +146,7 @@ public class NasaGibsPostService(
 
 		await _emailNotificationService.SendPostFailureNotificationAsync(
 			"NASA GIBS Satellite",
-			errorDetails,
+			new FailureEmailDetails(errorDetails),
 			context,
 			cancellationToken);
 

@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
@@ -208,7 +208,7 @@ public sealed class JobDispatcher_RunManuallyAsync_Tests
 
         await _emailNotificationService.Received(1).SendPostFailureNotificationAsync(
             "job:daily-tip",
-            Arg.Any<string>(),
+            Arg.Any<FailureEmailDetails>(),
             Arg.Any<IDictionary<string, string>>(),
             Arg.Any<CancellationToken>());
     }

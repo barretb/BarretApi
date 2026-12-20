@@ -2507,6 +2507,13 @@ triggered recurring jobs. A job can report `Succeeded` with partial delivery.
 An automatic retry that recovers all deliveries produces no delivery alert.
 Immediate requests and one-off queue processing keep their separate behavior.
 
+Failure emails include an HTML view and a plain-text fallback. The HTML
+view groups failures by posting history ID and separates retries from
+requests that require you to verify the post is absent. Each retry shows
+the API path and JSON body together. Use the
+[test notification](#test-failure-notification-email) to preview the
+layout without publishing a post.
+
 Each alert lists failed platforms, error codes, the job and run IDs, and
 the posting history ID for each final attempt. RSS runs can contain multiple
 posts. Even one post can have different final history IDs per platform.

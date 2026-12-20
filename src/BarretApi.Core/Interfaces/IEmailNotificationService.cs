@@ -6,7 +6,7 @@ public interface IEmailNotificationService
 {
     Task<EmailDeliveryStatus> SendPostFailureNotificationAsync(
         string postType,
-        string errorDetails,
+        FailureEmailDetails errorDetails,
         IDictionary<string, string>? additionalContext = null,
         CancellationToken cancellationToken = default);
 }

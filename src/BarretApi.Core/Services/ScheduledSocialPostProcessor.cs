@@ -316,7 +316,7 @@ public sealed class ScheduledSocialPostProcessor(
 
 		await _emailNotificationService.SendPostFailureNotificationAsync(
 			"Scheduled Social Post",
-			errorDetails,
+			new FailureEmailDetails(errorDetails),
 			context,
 			cancellationToken);
 

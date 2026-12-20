@@ -1,6 +1,5 @@
 ﻿using System.Net;
 using System.Net.Mail;
-using System.Text;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
@@ -20,7 +19,7 @@ public sealed class SmtpEmailNotificationService(
 
     public async Task<EmailDeliveryStatus> SendPostFailureNotificationAsync(
         string postType,
-        string errorDetails,
+        FailureEmailDetails errorDetails,
         IDictionary<string, string>? additionalContext = null,
         CancellationToken cancellationToken = default)
     {
@@ -32,24 +31,14 @@ public sealed class SmtpEmailNotificationService(
 
         try
         {
-            var subject = postType.StartsWith("job:", StringComparison.Ordinal)
-                ? $"BarretApi job alert — {postType[4..]}"
-                : $"BarretApi: {postType} Post Failure";
-            var body = BuildEmailBody(postType, errorDetails, additionalContext);
-
             using var smtpClient = new SmtpClient(_options.SmtpHost, _options.SmtpPort)
             {
                 EnableSsl = _options.UseSsl,
                 Credentials = new NetworkCredential(_options.Username, _options.Password)
             };
 
-            using var message = new MailMessage
-            {
-                From = new MailAddress(_options.FromAddress, _options.FromName),
-                Subject = subject,
-                Body = body,
-                IsBodyHtml = false
-            };
+            using var message = FailureEmailFormatter.CreateMessage(postType, errorDetails, additionalContext);
+            message.From = new MailAddress(_options.FromAddress, _options.FromName);
             message.To.Add(_options.ToAddress);
 
             await smtpClient.SendMailAsync(message, cancellationToken);
@@ -65,36 +54,5 @@ public sealed class SmtpEmailNotificationService(
                 postType);
             return EmailDeliveryStatus.Failed;
         }
-    }
-
-    private static string BuildEmailBody(
-        string postType,
-        string errorDetails,
-        IDictionary<string, string>? additionalContext)
-    {
-        var sb = new StringBuilder();
-        if (!postType.StartsWith("job:", StringComparison.Ordinal))
-        {
-            sb.AppendLine($"A {postType} post has failed.");
-            sb.AppendLine();
-            sb.AppendLine("Error Details:");
-        }
-
-        sb.AppendLine(errorDetails);
-        sb.AppendLine();
-
-        if (additionalContext is not null && additionalContext.Count > 0)
-        {
-            sb.AppendLine("Additional Context:");
-            foreach (var (key, value) in additionalContext)
-            {
-                sb.AppendLine($"  {key}: {value}");
-            }
-            sb.AppendLine();
-        }
-
-        sb.AppendLine($"Timestamp: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
-
-        return sb.ToString();
     }
 }

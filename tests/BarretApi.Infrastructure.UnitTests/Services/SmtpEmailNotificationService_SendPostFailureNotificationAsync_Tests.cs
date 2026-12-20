@@ -29,7 +29,7 @@ public sealed class SmtpEmailNotificationService_SendPostFailureNotificationAsyn
 		var service = new SmtpEmailNotificationService(options, Substitute.For<IEmailRateLimiter>(),
 			NullLogger<SmtpEmailNotificationService>.Instance);
 
-		var result = await service.SendPostFailureNotificationAsync("job:[TEST]", "Simulated failure");
+		var result = await service.SendPostFailureNotificationAsync("job:[TEST]", new FailureEmailDetails("Simulated failure"));
 
 		result.ShouldBe(expected);
 	}

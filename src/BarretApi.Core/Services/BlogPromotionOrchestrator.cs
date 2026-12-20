@@ -293,7 +293,7 @@ public sealed class BlogPromotionOrchestrator(
 
         await _emailNotificationService.SendPostFailureNotificationAsync(
             "Blog Promotion",
-            errorDetails,
+            new FailureEmailDetails(errorDetails),
             context,
             cancellationToken);
 

@@ -26,7 +26,7 @@ public sealed class TestFailureNotificationService(IEmailNotificationService ema
 		return _email.SendPostFailureNotificationAsync($"job:{JobName}", BuildTestEmail(), context, ct);
 	}
 
-	private static string BuildTestEmail()
+	private static FailureEmailDetails BuildTestEmail()
 	{
 		PlatformPostResult[] results =
 		[
@@ -36,7 +36,7 @@ public sealed class TestFailureNotificationService(IEmailNotificationService ema
 		];
 		var failures = new AutomatedPostFailures();
 		failures.RecordBatch(JobType, 3, results, [], CreateSampleHistory(results));
-		return $"{Notice}{Environment.NewLine}{Environment.NewLine}{failures.BuildEmail()}";
+		return failures.BuildEmail() with { TestNotice = Notice };
 	}
 
 	// The formatter needs a receipt for retry guidance. This sample exists only in memory.

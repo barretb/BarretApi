@@ -15,7 +15,7 @@ public sealed class TestFailureNotificationService_SendAsync_Tests
 		var service = new TestFailureNotificationService(email);
 		using var cancellation = new CancellationTokenSource();
 		string? body = null;
-		email.SendPostFailureNotificationAsync("job:[TEST] Power Automate Tip of the Day", Arg.Do<string>(s => body = s),
+		email.SendPostFailureNotificationAsync("job:[TEST] Power Automate Tip of the Day", Arg.Do<FailureEmailDetails>(details => body = details.ToPlainText()),
 			Arg.Is<IDictionary<string, string>>(c => c != null && c["RunId"] == "test-email-only" && c["Attempts"] == "3"),
 			cancellation.Token).Returns(EmailDeliveryStatus.Accepted);
 
