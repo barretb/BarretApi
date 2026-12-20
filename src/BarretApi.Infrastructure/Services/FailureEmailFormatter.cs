@@ -101,7 +101,7 @@ internal sealed class FailureEmailFormatter(IEmailRetryLinkFactory? links, bool 
 		{
 			content.Insert(noticePosition, _simulation
 				? "<p>Try the preview buttons below. They cannot publish anything.</p>"
-				: "<p><strong>Choose a platform below and confirm in your browser.</strong> Each private link expires in 24 hours. Anyone with the link can retry that delivery. Do not forward this email.</p>");
+				: "<p><strong>Review the post and confirm in your browser.</strong> Each private link expires in 24 hours. Anyone with the link can view the post and its images and retry that delivery. Do not forward this email.</p>");
 		}
 		if (details.CanRetry)
 		{

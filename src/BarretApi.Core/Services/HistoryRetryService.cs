@@ -20,37 +20,56 @@ public sealed class HistoryRetryService(
 	private readonly HistoryRetrySources _sources = sources;
 	private readonly ILogger<HistoryRetryService> _logger = logger;
 
-	public async Task<HistoryRetryResult> RetryAsync(RetryHistoryCommand command, CancellationToken ct)
+	private sealed record PreparedRetry(PostHistoryDetails Post, IReadOnlyList<string> Targets,
+		HistoryRetrySnapshot Snapshot, HistoryRetrySources.Source Source);
+
+	public async Task<IReadOnlyList<RetryPreviewSegment>?> PreviewAsync(string id, string platform, CancellationToken ct)
 	{
-		var post = await _history.GetAsync(command.Id, ct);
-		if (post is null)
+		try
 		{
-			return new(null);
+			// Review precedes the operator's confirmation. Never claim or reserve a delivery here.
+			var (retry, _) = await PrepareAsync(id, [platform], requireConfirmation: false, ct);
+			return retry is null ? null
+				: await _publisher.PreviewRetryAsync(retry.Targets.Single(), retry.Post, retry.Snapshot, ct);
 		}
-
-		var available = HistoryRetryPolicy.Available(post);
-		var targets = new List<string>();
-		if (ValidateTargets(post, command, available, targets) is { } error)
+		catch (Exception ex) when (!ct.IsCancellationRequested)
 		{
-			return new(null, error);
+			_logger.LogWarning(ex, "Could not preview history {HistoryId} for {Platform}", id, platform);
+			return null;
 		}
-
-		return await RetryAsync(post with { RetryablePlatforms = available }, targets, ct);
 	}
 
-	private string? ValidateTargets(PostHistoryDetails post, RetryHistoryCommand command,
-		IReadOnlyList<string> available, List<string> targets)
+	public async Task<HistoryRetryResult> RetryAsync(RetryHistoryCommand command, CancellationToken ct)
+	{
+		var (retry, conflict) = await PrepareAsync(command.Id, command.Platforms, !command.ConfirmNotPublished, ct);
+		if (retry is null)
+		{
+			return new(null, conflict);
+		}
+
+		var claimed = await _history.TryClaimRetryAsync(retry.Post, retry.Targets, ct);
+		if (!claimed || !await _sources.ReserveAsync(retry.Source, ct))
+		{
+			return new(null, "Another operation changed this post. Reload history before continuing.");
+		}
+
+		return await PublishAsync(retry.Post, retry.Targets, retry.Snapshot, retry.Source);
+	}
+
+	private string? ValidateTargets(PostHistoryDetails post, IReadOnlyList<string> requestedPlatforms,
+		bool requireConfirmation, List<string> targets)
 	{
 		var platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		foreach (var requested in command.Platforms)
+		foreach (var requested in requestedPlatforms)
 		{
 			var matches = post.Results.Where(r => string.Equals(r.Platform, requested, StringComparison.OrdinalIgnoreCase)).ToList();
 			if (matches.Count != 1 || HistoryRetryPolicy.HasReceipt(matches[0])
-				|| !available.Contains(requested, StringComparer.OrdinalIgnoreCase) || !platforms.Add(matches[0].Platform))
+				|| post.RetryablePlatforms?.Contains(requested, StringComparer.OrdinalIgnoreCase) != true
+				|| !platforms.Add(matches[0].Platform))
 			{
 				return "Choose only available failed platforms without any published posts or segments.";
 			}
-			if (!command.ConfirmNotPublished && HistoryRetryPolicy.RequiresConfirmation(matches[0]))
+			if (requireConfirmation && HistoryRetryPolicy.RequiresConfirmation(matches[0]))
 			{
 				return "Check the provider for the post first, then set confirmNotPublished to true if absent.";
 			}
@@ -64,26 +83,46 @@ public sealed class HistoryRetryService(
 		return null;
 	}
 
-	private async Task<HistoryRetryResult> RetryAsync(PostHistoryDetails post, List<string> targets, CancellationToken ct)
+	private async Task<(PreparedRetry? Retry, string? Conflict)> PrepareAsync(string id,
+		IReadOnlyList<string> requested, bool requireConfirmation, CancellationToken ct)
+	{
+		var entry = await _history.GetAsync(id, ct);
+		if (entry is null)
+		{
+			return (null, null);
+		}
+
+		var post = entry with { RetryablePlatforms = HistoryRetryPolicy.Available(entry) };
+		var targets = new List<string>();
+		if (ValidateTargets(post, requested, requireConfirmation, targets) is { } error)
+		{
+			return (null, error);
+		}
+
+		return await RestoreAsync(post, targets, ct);
+	}
+
+	private async Task<(PreparedRetry? Retry, string? Conflict)> RestoreAsync(PostHistoryDetails post,
+		IReadOnlyList<string> targets, CancellationToken ct)
 	{
 		var snapshot = post.RetryBlob is null && post.Kind == "Scheduled"
 			? new HistoryRetrySnapshot() : await LoadSnapshotAsync(post, targets, ct);
 		if (snapshot is null)
 		{
-			return new(null, "The original content is unavailable. No post was sent.");
+			return (null, "The original content is unavailable. No post was sent.");
 		}
 
 		var source = await _sources.CheckAsync(post, snapshot, targets, ct);
 		if (source is null)
 		{
-			return new(null, "The source has changed or is processing. Check its latest receipts.");
+			return (null, "The source has changed or is processing. Check its latest receipts.");
 		}
 		if (post.RetryBlob is null && source.Scheduled is { } record)
 		{
 			if (record.ImageUrls.Count != 0 || post.ImageCount != record.UploadedImages.Count
 				|| post.Text != record.Text || !post.Hashtags.SequenceEqual(record.Hashtags))
 			{
-				return new(null, "The original scheduled content could not be verified.");
+				return (null, "The original scheduled content could not be verified.");
 			}
 			try
 			{
@@ -96,17 +135,11 @@ public sealed class HistoryRetryService(
 			catch (Exception ex) when (!ct.IsCancellationRequested)
 			{
 				_logger.LogWarning(ex, "Missing scheduled uploads for history {HistoryId}", post.Id);
-				return new(null, "The original scheduled uploads are unavailable.");
+				return (null, "The original scheduled uploads are unavailable.");
 			}
 		}
 
-		var claimed = await _history.TryClaimRetryAsync(post, targets, ct);
-		if (!claimed || !await _sources.ReserveAsync(source, ct))
-		{
-			return new(null, "Another operation changed this post. Reload history before continuing.");
-		}
-
-		return await PublishAsync(post, targets, snapshot, source);
+		return (new PreparedRetry(post, targets, snapshot, source), null);
 	}
 
 	private async Task<HistoryRetryResult> PublishAsync(PostHistoryDetails post, IReadOnlyList<string> targets,
@@ -127,7 +160,7 @@ public sealed class HistoryRetryService(
 		}
 	}
 
-	private async Task<HistoryRetrySnapshot?> LoadSnapshotAsync(PostHistoryDetails post, List<string> targets, CancellationToken ct)
+	private async Task<HistoryRetrySnapshot?> LoadSnapshotAsync(PostHistoryDetails post, IReadOnlyList<string> targets, CancellationToken ct)
 	{
 		if (post.RetryBlob is null)
 		{
@@ -149,9 +182,10 @@ public sealed class HistoryRetryService(
 			if (post.Source == "thread")
 			{
 				return targets.All(p => saved.Threads.TryGetValue(p, out var thread) && thread.Count > 0
+					&& thread.All(s => s.ImageUrls.Count == 0)
 					&& thread.Sum(s => s.Images.Count) == post.ImageCount) ? saved : null;
 			}
-			return targets.All(p => saved.ScheduledImages.GetValueOrDefault(p, saved.Images).Count == post.ImageCount)
+			return targets.All(p => saved.ImagesFor(p).Count == post.ImageCount)
 				? saved : null;
 		}
 		catch (Exception ex) when (!ct.IsCancellationRequested)

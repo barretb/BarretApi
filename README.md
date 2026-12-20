@@ -641,8 +641,8 @@ Each request sends one `[TEST]` alert to the recipient in the
 email template with simulated Mastodon and LinkedIn failures. It never
 runs a job, contacts social platforms, or writes posting history.
 The history ID is fictional. Do not run the retry examples in the email.
-The **Preview retry** buttons simulate confirmation without publishing
-or writing history.
+The **Preview retry** buttons show a sample post with an image and
+simulate confirmation without publishing or writing history.
 
 ```bash
 curl -X POST -H "X-Api-Key: $BARRET_API_KEY" \
@@ -2518,15 +2518,20 @@ layout without publishing a post.
 
 #### Retry from an email
 
-Choose **Review retry** for the failed platform, then confirm in the
-browser. This reuses the stored post and requires no API key. If delivery
+Choose **Review retry** for the failed platform. Check the preview of
+the saved text, hashtags, images and alt text before confirming in the
+browser. Thread previews show each part with its own images. If the
+preview cannot load, check posting history before trying again.
+
+This reuses the stored post and requires no API key. If delivery
 was uncertain, check the account for the post and any thread segments
 before checking the confirmation box. The result shows the new history
 ID when a retry was attempted.
 
-Keep the email private. Anyone with a link can confirm that one delivery
-for up to 24 hours. Opening it does not send a post. Successful platforms,
-partial threads and unavailable snapshots have no button. The manual
+Keep the email private. Anyone with a link can view the post and confirm
+that delivery for up to 24 hours. Opening it does not send a post.
+Successful platforms, partial threads and unavailable snapshots have
+no button. The manual
 [history retry](#manual-retries-from-history) remains available for
 eligible deliveries after a link expires.
 

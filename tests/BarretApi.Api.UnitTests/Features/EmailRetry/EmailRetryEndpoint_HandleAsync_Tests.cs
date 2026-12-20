@@ -53,6 +53,8 @@ public sealed class EmailRetryEndpoint_HandleAsync_Tests : IAsyncDisposable
 	public async Task DoesNotRetry_GivenLinkScannerOrReview()
 	{
 		var token = Token(FailureAction.Verify);
+		_retry.PreviewAsync(Id, "mastodon", Arg.Any<CancellationToken>()).Returns(
+			[new RetryPreviewSegment("Original #test", [new RetryPreviewImage([1, 2, 3], "caption")])]);
 
 		using var page = await _client.GetAsync(Route);
 		using var preview = await _client.PostAsJsonAsync(Route, new { token, action = "review" });
@@ -60,12 +62,56 @@ public sealed class EmailRetryEndpoint_HandleAsync_Tests : IAsyncDisposable
 		page.StatusCode.ShouldBe(HttpStatusCode.OK);
 		page.Headers.CacheControl!.NoStore.ShouldBeTrue();
 		page.Headers.GetValues("Content-Security-Policy").Single().ShouldContain("frame-ancestors 'none'");
+		page.Headers.GetValues("Content-Security-Policy").Single().ShouldContain("img-src data:");
 		(await page.Content.ReadAsStringAsync()).ShouldContain("history.replaceState");
 		preview.StatusCode.ShouldBe(HttpStatusCode.OK);
+		preview.Headers.CacheControl!.NoStore.ShouldBeTrue();
 		var details = await preview.Content.ReadFromJsonAsync<EmailRetryResponse>();
 		details.ShouldNotBeNull().HistoryId.ShouldBe(Id);
 		details.Platform.ShouldBe("mastodon");
 		details.RequiresVerification.ShouldBeTrue();
+		var segment = details.Preview.ShouldNotBeNull().Single();
+		segment.Text.ShouldBe("Original #test");
+		segment.Images.Single().Jpeg.ShouldBe(new byte[] { 1, 2, 3 });
+		segment.Images.Single().AltText.ShouldBe("caption");
+		await _retry.Received(1).PreviewAsync(Id, "mastodon", Arg.Any<CancellationToken>());
+		await _retry.DidNotReceiveWithAnyArgs().RetryAsync(default!, default);
+	}
+
+	[Fact]
+	public async Task DoesNotOfferConfirmation_GivenUnavailableHistory()
+	{
+		using var response = await _client.PostAsJsonAsync(Route, new { token = Token(), action = "review" });
+
+		response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+		var result = await response.Content.ReadFromJsonAsync<EmailRetryResponse>();
+		result.ShouldNotBeNull().Preview.ShouldBeNull();
+		await _retry.DidNotReceiveWithAnyArgs().RetryAsync(default!, default);
+	}
+
+	[Fact]
+	public async Task RejectsInvalidReview_GivenBadTicketOrPlatformOverride()
+	{
+		using var invalid = await _client.PostAsJsonAsync(Route, new { token = "bogus", action = "review" });
+		using var changed = await _client.PostAsJsonAsync(Route, new { token = Token(), action = "review", platform = "linkedin" });
+
+		invalid.StatusCode.ShouldBe(HttpStatusCode.Gone);
+		changed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+		_retry.ReceivedCalls().ShouldBeEmpty();
+	}
+
+	[Fact]
+	public async Task ReturnsOnlySampleContent_GivenTestEmailReview()
+	{
+		using var response = await _client.PostAsJsonAsync(Route, new { token = Token(simulation: true), action = "review" });
+
+		response.StatusCode.ShouldBe(HttpStatusCode.OK);
+		var result = await response.Content.ReadFromJsonAsync<EmailRetryResponse>();
+		result.ShouldNotBeNull().Simulation.ShouldBeTrue();
+		var segment = result.Preview.ShouldNotBeNull().Single();
+		segment.Text.ShouldContain("#PowerAutomate");
+		segment.Images.Single().Jpeg.Length.ShouldBeGreaterThan(0);
+		segment.Images.Single().AltText.ShouldNotBeNullOrWhiteSpace();
 		_retry.ReceivedCalls().ShouldBeEmpty();
 	}
 

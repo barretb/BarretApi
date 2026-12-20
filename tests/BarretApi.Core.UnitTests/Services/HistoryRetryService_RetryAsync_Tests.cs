@@ -58,6 +58,69 @@ public sealed class HistoryRetryService_RetryAsync_Tests
 	}
 
 	[Fact]
+	public async Task ShowsStoredContentWithoutClaimingOrUploading_GivenUncertainFailure()
+	{
+		Fail(_mastodon, "PLATFORM_ERROR");
+		_downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>()).Returns(
+			new ImageData { Content = [4, 5], ContentType = "image/jpeg", AltText = "Second", FileName = "private.jpg" });
+		await _service.PostAsync(new SocialPost
+		{
+			Text = "Line 1\nLine 2",
+			Hashtags = ["dotnet"],
+			Images = [new ImageData { Content = [7, 8], ContentType = "image/jpeg", AltText = "First" }],
+			ImageUrls = [new ImageUrl { Url = "https://private.example.org/", AltText = "Second" }]
+		});
+		var id = _posts.Keys.Single();
+		_mastodon.ClearReceivedCalls();
+		_downloads.ClearReceivedCalls();
+		_history.ClearReceivedCalls();
+
+		var segments = await _retry.PreviewAsync(id, "mastodon", default);
+
+		var segment = segments.ShouldNotBeNull().Single();
+		segment.Text.ShouldBe("Line 1\nLine 2 #dotnet");
+		segment.Images.Select(i => i.AltText).ShouldBe(new[] { "First", "Second" });
+		segment.Images[0].Jpeg.ShouldBe(new byte[] { 7, 8 });
+		segment.Images[1].Jpeg.ShouldBe(new byte[] { 4, 5 });
+		JsonSerializer.Serialize(segments).ShouldNotContain("private");
+		await _mastodon.DidNotReceiveWithAnyArgs().GetConfigurationAsync(default);
+		await _mastodon.DidNotReceiveWithAnyArgs().UploadImageAsync(default!, default);
+		await _mastodon.DidNotReceiveWithAnyArgs().PostAsync(default!, default!, default);
+		await _mastodon.DidNotReceiveWithAnyArgs().PostThreadAsync(default!, default);
+		_downloads.ReceivedCalls().ShouldBeEmpty();
+		await _history.DidNotReceiveWithAnyArgs().TryClaimRetryAsync(default!, default!, default);
+		await _history.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+		(await _retry.PreviewAsync(id, "bluesky", default)).ShouldBeNull();
+		(await _retry.RetryAsync(new(id, ["mastodon"], false), default)).Conflict.ShouldNotBeNull();
+		Succeed(_mastodon);
+		(await _retry.RetryAsync(new(id, ["mastodon"], true), default)).Post!.Status.ShouldBe("Succeeded");
+		(await _retry.PreviewAsync(id, "mastodon", default)).ShouldBeNull();
+	}
+
+	[Fact]
+	public async Task ShowsImagesOnlyOnFirstPart_GivenAutomaticThread()
+	{
+		_blue.PostThreadAsync(Arg.Any<IReadOnlyList<ThreadSegmentPost>>(), Arg.Any<CancellationToken>()).Returns(
+			[new PlatformPostResult { Platform = "bluesky", Success = false, ErrorCode = "RATE_LIMITED" }]);
+		await _service.PostAsync(new SocialPost
+		{
+			Text = new string('a', 430),
+			AutoThread = true,
+			TargetPlatforms = ["bluesky"],
+			Images = [new ImageData { Content = [7], ContentType = "image/jpeg", AltText = "Cover" }]
+		});
+		var sent = _blue.ReceivedCalls().Single(c => c.GetMethodInfo().Name == nameof(ISocialPlatformClient.PostThreadAsync));
+		var original = (IReadOnlyList<ThreadSegmentPost>)sent.GetArguments()[0]!;
+
+		var preview = await _retry.PreviewAsync(_posts.Keys.Single(), "bluesky", default);
+
+		preview.ShouldNotBeNull().Count.ShouldBeGreaterThan(1);
+		preview.Select(s => s.Text).ShouldBe(original.Select(s => s.Text));
+		preview[0].Images.Single().AltText.ShouldBe("Cover");
+		preview.Skip(1).ShouldAllBe(part => part.Images.Count == 0);
+	}
+
+	[Fact]
 	public async Task RestoresPreparedTextAndImageOnce_GivenPartialSuccess()
 	{
 		var image = new ImageData { Content = [7, 8, 9], AltText = "original", ContentType = "image/jpeg" };
@@ -177,6 +240,7 @@ public sealed class HistoryRetryService_RetryAsync_Tests
 		await _service.PostAsync(new SocialPost { Text = "test", Images = [new ImageData { Content = [1], ContentType = "image/png", AltText = "test" }] });
 		_snapshots.Clear();
 
+		(await _retry.PreviewAsync(_posts.Keys.Single(), "mastodon", default)).ShouldBeNull();
 		var result = await _retry.RetryAsync(new(_posts.Keys.Single(), ["mastodon"], true), default);
 
 		result.Conflict.ShouldNotBeNull();
@@ -218,6 +282,16 @@ public sealed class HistoryRetryService_RetryAsync_Tests
 		}
 		Succeed(_mastodon);
 
+		var preview = await _retry.PreviewAsync(_posts.Keys.Single(), "mastodon", default);
+		if (recovered)
+		{
+			preview.ShouldBeNull();
+		}
+		else
+		{
+			preview.ShouldNotBeNull().Single().Images.Single().Jpeg.ShouldBe(new byte[] { 2 });
+		}
+		await _scheduled.DidNotReceiveWithAnyArgs().TryUpdateAsync(default!, default);
 		var result = await _retry.RetryAsync(new(_posts.Keys.Single(), ["mastodon"], false), default);
 
 		item.Status.ShouldBe(ScheduledPostStatus.Published);
@@ -251,6 +325,7 @@ public sealed class HistoryRetryService_RetryAsync_Tests
 		_posts[legacy.Id] = legacy with { ImageCount = 1 };
 		(await _retry.RetryAsync(command, default)).Conflict.ShouldNotBeNull();
 		_posts[legacy.Id] = legacy;
+		(await _retry.PreviewAsync(legacy.Id, "mastodon", default)).ShouldNotBeNull().Single().Text.ShouldBe("original");
 		(await _retry.RetryAsync(command, default)).Post!.Status.ShouldBe("Succeeded");
 
 		await _mastodon.ReceivedWithAnyArgs(2).PostAsync(default!, default!, default);
@@ -394,8 +469,16 @@ public sealed class HistoryRetryService_RetryAsync_Tests
 		await _service.PostThreadAsync(new SocialThread
 		{
 			TargetPlatforms = ["bluesky"],
-			Segments = [new ThreadPost { Text = "first", Hashtags = ["test"] }, new ThreadPost { Text = "second" }]
+			Segments = [new ThreadPost { Text = "first", Hashtags = ["test"] }, new ThreadPost
+			{
+				Text = "second",
+				Images = [new ImageData { Content = [3], ContentType = "image/jpeg", AltText = "Second part" }]
+			}]
 		});
+		var preview = await _retry.PreviewAsync(_posts.Keys.Single(), "bluesky", default);
+		preview.ShouldNotBeNull().Select(p => p.Text).ShouldBe(new[] { "first #test", "second" });
+		preview[0].Images.ShouldBeEmpty();
+		preview[1].Images.Single().AltText.ShouldBe("Second part");
 		_blue.PostThreadAsync(Arg.Any<IReadOnlyList<ThreadSegmentPost>>(), Arg.Any<CancellationToken>()).Returns(
 			[new PlatformPostResult { Platform = "bluesky", Success = true, PostId = "one" },
 				new PlatformPostResult { Platform = "bluesky", Success = true, PostId = "two" }]);

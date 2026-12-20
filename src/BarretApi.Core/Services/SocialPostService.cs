@@ -306,6 +306,41 @@ public sealed class SocialPostService(
 		return await PublishBatchAsync(plan, plan.Targets, cancellationToken);
 	}
 
+	internal async Task<IReadOnlyList<RetryPreviewSegment>> PreviewRetryAsync(string platform, PostHistoryDetails post,
+		HistoryRetrySnapshot snapshot, CancellationToken ct)
+	{
+		if (snapshot.Threads.TryGetValue(platform, out var thread))
+		{
+			return thread.Select(s => new RetryPreviewSegment(s.Text, PreviewImages(s.Images, ct))).ToArray();
+		}
+
+		// Most snapshots already have the exact shortened text or numbered segments.
+		if (!snapshot.Segments.TryGetValue(platform, out var segments))
+		{
+			var config = await _clients[platform].GetConfigurationAsync(ct);
+			segments = PrepareText(RetryText(post), snapshot.AutoThread, config.MaxCharacters);
+		}
+		var images = PreviewImages(snapshot.ImagesFor(platform), ct);
+		return segments.Select((text, i) => new RetryPreviewSegment(text, i == 0 ? images : [])).ToArray();
+	}
+
+	private IReadOnlyList<RetryPreviewImage> PreviewImages(IReadOnlyList<ImageData> images, CancellationToken ct)
+	{
+		var previews = new List<RetryPreviewImage>(images.Count);
+		foreach (var image in images)
+		{
+			ct.ThrowIfCancellationRequested();
+			var jpeg = _imageResizer.ResizeToFit(image.Content, 512 * 1024, 1_500_000);
+			previews.Add(new RetryPreviewImage(jpeg, image.AltText));
+		}
+		return previews;
+	}
+
+	private string RetryText(PostHistoryDetails post)
+	{
+		return _hashtagService.ProcessHashtags(post.Text, post.Hashtags).FinalText;
+	}
+
 	internal async Task<PlatformPostResult> RetryPlatformAsync(string platform, PostHistoryDetails post,
 		HistoryRetrySnapshot snapshot, CancellationToken ct)
 	{
@@ -317,9 +352,8 @@ public sealed class SocialPostService(
 		}
 
 		var target = new DeliveryTarget(client) { Segments = snapshot.Segments.GetValueOrDefault(platform) };
-		var text = target.Segments is null ? _hashtagService.ProcessHashtags(post.Text, post.Hashtags).FinalText : post.Text;
-		var images = snapshot.ScheduledImages.GetValueOrDefault(platform, snapshot.Images);
-		return await PostToPlatformAsync(target, text, images, snapshot.AutoThread, ct);
+		var text = target.Segments is null ? RetryText(post) : post.Text;
+		return await PostToPlatformAsync(target, text, snapshot.ImagesFor(platform), snapshot.AutoThread, ct);
 	}
 
 	private sealed class DeliveryTarget(ISocialPlatformClient client)

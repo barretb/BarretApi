@@ -12,7 +12,7 @@ namespace BarretApi.Api.Features.EmailRetry;
 public sealed record EmailRetryRequest(string Token, string Action, bool ConfirmNotPublished = false);
 
 public sealed record EmailRetryResponse(string Message, string? Platform = null, string? HistoryId = null,
-	bool RequiresVerification = false, bool Simulation = false);
+	bool RequiresVerification = false, bool Simulation = false, IReadOnlyList<RetryPreviewSegment>? Preview = null);
 
 public sealed class EmailRetryEndpoint(EmailRetryLinks links, IHistoryRetryService retries)
 	: EndpointWithoutRequest<EmailRetryResponse>
@@ -44,11 +44,32 @@ public sealed class EmailRetryEndpoint(EmailRetryLinks links, IHistoryRetryServi
 		}
 		if (request.Action == "review")
 		{
-			await Send.ResponseAsync(new("Review this delivery.", ticket.Platform, ticket.HistoryId,
-				ticket.RequiresVerification, ticket.Simulation), 200, ct);
+			await ReviewAsync(ticket, ct);
 			return;
 		}
 		await ConfirmAsync(request, ticket, ct);
+	}
+
+	private async Task ReviewAsync(RetryTicket ticket, CancellationToken ct)
+	{
+		var preview = ticket.Simulation
+			? await SamplePreviewAsync(ct)
+			: await _retries.PreviewAsync(ticket.HistoryId, ticket.Platform, ct);
+		if (preview is not { Count: > 0 })
+		{
+			await Send.ResponseAsync(new("This delivery is no longer eligible or its preview could not be loaded. Check posting history before retrying."), 409, ct);
+			return;
+		}
+		await Send.ResponseAsync(new("Review this delivery.", ticket.Platform, ticket.HistoryId,
+			ticket.RequiresVerification, ticket.Simulation, preview), 200, ct);
+	}
+
+	private static async Task<IReadOnlyList<RetryPreviewSegment>> SamplePreviewAsync(CancellationToken ct)
+	{
+		var path = Path.Combine(AppContext.BaseDirectory, "images", "generic-background.jpg");
+		var jpeg = await File.ReadAllBytesAsync(path, ct);
+		const string sample = "Power Automate Tip of the Day\n\nGive each step a descriptive name so you can find it easily in run history.\n\n#PowerAutomate";
+		return [new RetryPreviewSegment(sample, [new RetryPreviewImage(jpeg, "A close-up of code in a text editor.")])];
 	}
 
 	// Keep the credential and explicit action out of query strings and route binding.

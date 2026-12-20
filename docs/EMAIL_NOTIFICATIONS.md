@@ -18,12 +18,22 @@ job failure message still applies. There is no daily suppression.
 ### Retry in the browser
 
 Select **Review retry** for a single platform. The button opens a review
-page. Check the platform and history ID, then confirm to retry the
-original content. If delivery was uncertain, verify that neither the
-post nor any thread segment exists before checking the box. Close the
+page. Check the platform, history ID, post text and images. Thread parts
+appear in order, with each image and its alt text under the corresponding
+part. The preview uses saved content, including the selected platform's
+prepared text when available. Preview images may be smaller than the
+originals. The retry still uses the saved originals.
+
+The page only offers confirmation after the full preview loads. If an
+image is unavailable or the delivery is no longer eligible, check the
+latest history and the account before taking action. Opening a preview
+does not reserve a retry. Confirmation checks eligibility again.
+
+If delivery was uncertain, verify that neither the post nor any thread
+segment exists before checking the box. Close the
 page to cancel. Save the new history ID if a delivery fails again.
 
-Each link is private. Anyone with it can confirm that specific delivery
+Each link is private. Anyone with it can view and retry that delivery
 for up to 24 hours. Do not forward the email. The existing history claim
 prevents a second send from the same entry for that platform. If the link
 expires, check posting history and use the manual instructions below.
@@ -31,6 +41,9 @@ expires, check posting history and use the manual instructions below.
 The button opens `GET /api/notifications/retry`. Its protected credential
 is in the URL fragment. The page removes it from the address bar and
 sends it in a JSON body to `POST /api/notifications/retry` for review.
+The review response includes ordered segments with text and inline JPEG
+previews. The page does not fetch external image URLs or expose storage
+paths. The response instructs the browser to avoid caching the preview.
 Only an explicit retry action can publish. No API key is embedded.
 Use JavaScript and the original link. If an email client removes the
 fragment, use the manual instructions.
@@ -125,8 +138,9 @@ To disable email notifications, set `Enabled` to `false` or remove the Email con
 
 Send an empty `POST /api/notifications/test-failure` with the `X-Api-Key`
 header to send a simulated failure alert to the configured recipient.
-Use **Preview retry** to try the confirmation page. The simulation never
-calls the publishing service.
+Use **Preview retry** to inspect sample text, an image and its alt text.
+The simulation never reads real posting history or calls the publishing
+service.
 This uses the configured SMTP server without contacting social platforms
 or creating posting history. See the
 [request example](../README.md#test-failure-notification-email)

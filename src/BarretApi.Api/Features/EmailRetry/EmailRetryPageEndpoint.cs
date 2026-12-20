@@ -23,7 +23,7 @@ public sealed class EmailRetryPageEndpoint : EndpointWithoutRequest
 		response.Headers["Referrer-Policy"] = "no-referrer";
 		response.Headers.XContentTypeOptions = "nosniff";
 		response.Headers.ContentSecurityPolicy = $"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
-			+ "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+			+ "connect-src 'self'; img-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 		response.ContentType = "text/html; charset=utf-8";
 		await response.WriteAsync(Template.Replace("__NONCE__", nonce), ct);
 	}
