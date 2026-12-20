@@ -31,6 +31,7 @@ public sealed class BlogPromotionOrchestrator(
 
         var now = DateTimeOffset.UtcNow;
         var runId = now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
+        var directFailures = new AutomatedPostFailures();
         var summary = new PromotionRunSummary
         {
             RunId = runId,
@@ -125,7 +126,7 @@ public sealed class BlogPromotionOrchestrator(
             }
 
             summary.NewPostsAttempted++;
-            var initialResults = await _socialPostService.PostAsync(
+            var initialResults = await _socialPostService.PostWithFailuresAsync(
                 new SocialPost
                 {
                     Source = "rss-promotion",
@@ -136,6 +137,7 @@ public sealed class BlogPromotionOrchestrator(
                     ImageUrls = BuildImageUrls(entry),
                     TargetPlatforms = []
                 },
+                directFailures,
                 cancellationToken);
 
             var initialSucceeded = initialResults.Any(r => r.Success);
@@ -200,7 +202,7 @@ public sealed class BlogPromotionOrchestrator(
                 }
 
                 summary.ReminderPostsAttempted++;
-                var reminderResults = await _socialPostService.PostAsync(
+                var reminderResults = await _socialPostService.PostWithFailuresAsync(
                     new SocialPost
                     {
                         Source = "rss-reminder",
@@ -211,6 +213,7 @@ public sealed class BlogPromotionOrchestrator(
                         ImageUrls = ResolveReminderImageUrls(feedEntriesByIdentity, trackedRecord),
                         TargetPlatforms = []
                     },
+                    directFailures,
                     cancellationToken);
 
                 var reminderSucceeded = reminderResults.Any(r => r.Success);
@@ -231,7 +234,7 @@ public sealed class BlogPromotionOrchestrator(
 
         summary.CompletedAtUtc = DateTimeOffset.UtcNow;
 
-        await NotifyRunFailuresAsync(summary, cancellationToken);
+        await NotifyRunFailuresAsync(summary, directFailures, cancellationToken);
 
         return summary;
     }
@@ -269,6 +272,7 @@ public sealed class BlogPromotionOrchestrator(
 
     private async Task NotifyRunFailuresAsync(
         PromotionRunSummary summary,
+        AutomatedPostFailures directFailures,
         CancellationToken cancellationToken)
     {
         if (PostingJobScope.Current is not null || _emailNotificationService is null || summary.Failures.Count == 0)
@@ -293,7 +297,7 @@ public sealed class BlogPromotionOrchestrator(
 
         await _emailNotificationService.SendPostFailureNotificationAsync(
             "Blog Promotion",
-            new FailureEmailDetails(errorDetails),
+            directFailures.BuildEmail(errorDetails),
             context,
             cancellationToken);
 

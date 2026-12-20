@@ -11,10 +11,12 @@ namespace BarretApi.Infrastructure.Services;
 public sealed class SmtpEmailNotificationService(
     IOptions<EmailOptions> options,
     IEmailRateLimiter emailRateLimiter,
+    IEmailRetryLinkFactory links,
     ILogger<SmtpEmailNotificationService> logger) : IEmailNotificationService
 {
     private readonly EmailOptions _options = options.Value;
     private readonly IEmailRateLimiter _emailRateLimiter = emailRateLimiter;
+    private readonly IEmailRetryLinkFactory _links = links;
     private readonly ILogger<SmtpEmailNotificationService> _logger = logger;
 
     public async Task<EmailDeliveryStatus> SendPostFailureNotificationAsync(
@@ -37,7 +39,7 @@ public sealed class SmtpEmailNotificationService(
                 Credentials = new NetworkCredential(_options.Username, _options.Password)
             };
 
-            using var message = FailureEmailFormatter.CreateMessage(postType, errorDetails, additionalContext);
+            using var message = FailureEmailFormatter.CreateMessage(postType, errorDetails, additionalContext, _links);
             message.From = new MailAddress(_options.FromAddress, _options.FromName);
             message.To.Add(_options.ToAddress);
 

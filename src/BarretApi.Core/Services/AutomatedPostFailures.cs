@@ -57,9 +57,9 @@ internal sealed class AutomatedPostFailures
 		return HistoryRetryPolicy.RequiresConfirmation(delivery) ? FailureAction.Verify : FailureAction.Retry;
 	}
 
-	public FailureEmailDetails BuildEmail()
+	public FailureEmailDetails BuildEmail(string message = "Some automated deliveries failed. No more retries are scheduled for this run.")
 	{
-		return new FailureEmailDetails("Some automated deliveries failed. No more retries are scheduled for this run.")
+		return new FailureEmailDetails(message)
 		{
 			Batches = _batches.ToArray()
 		};

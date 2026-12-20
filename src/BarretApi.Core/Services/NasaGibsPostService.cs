@@ -88,13 +88,15 @@ public class NasaGibsPostService(
 			TargetPlatforms = platforms.ToList()
 		};
 
-		var platformResults = await _socialPostService.PostAsync(socialPost, cancellationToken);
+		var directFailures = new AutomatedPostFailures();
+		var platformResults = await _socialPostService.PostWithFailuresAsync(socialPost, directFailures, cancellationToken);
 
 		await NotifyFailuresAsync(
 			resolvedDate,
 			resolvedLayer,
 			resolvedTitle,
 			platformResults,
+			directFailures,
 			cancellationToken);
 
 		return new SatellitePostResult(
@@ -118,6 +120,7 @@ public class NasaGibsPostService(
 		string layer,
 		string title,
 		IReadOnlyList<PlatformPostResult> platformResults,
+		AutomatedPostFailures directFailures,
 		CancellationToken cancellationToken)
 	{
 		if (PostingJobScope.Current is not null || _emailNotificationService is null)
@@ -146,7 +149,7 @@ public class NasaGibsPostService(
 
 		await _emailNotificationService.SendPostFailureNotificationAsync(
 			"NASA GIBS Satellite",
-			new FailureEmailDetails(errorDetails),
+			directFailures.BuildEmail(errorDetails),
 			context,
 			cancellationToken);
 

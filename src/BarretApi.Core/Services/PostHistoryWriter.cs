@@ -12,7 +12,7 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 	private readonly IPostHistoryRepository _repository = repository;
 	private readonly ILogger<PostHistoryWriter> _logger = logger;
 
-	internal Task RecordScheduledAsync(ScheduledSocialPostRecord record, IReadOnlyList<PlatformPostResult> results)
+	internal Task<PostHistoryDetails?> RecordScheduledAsync(ScheduledSocialPostRecord record, IReadOnlyList<PlatformPostResult> results)
 	{
 		var post = new SocialPost
 		{

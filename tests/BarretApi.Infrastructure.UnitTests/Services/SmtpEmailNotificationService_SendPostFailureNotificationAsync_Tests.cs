@@ -27,7 +27,7 @@ public sealed class SmtpEmailNotificationService_SendPostFailureNotificationAsyn
 			ToAddress = "invalid address"
 		});
 		var service = new SmtpEmailNotificationService(options, Substitute.For<IEmailRateLimiter>(),
-			NullLogger<SmtpEmailNotificationService>.Instance);
+			Substitute.For<IEmailRetryLinkFactory>(), NullLogger<SmtpEmailNotificationService>.Instance);
 
 		var result = await service.SendPostFailureNotificationAsync("job:[TEST]", new FailureEmailDetails("Simulated failure"));
 

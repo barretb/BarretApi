@@ -641,6 +641,8 @@ Each request sends one `[TEST]` alert to the recipient in the
 email template with simulated Mastodon and LinkedIn failures. It never
 runs a job, contacts social platforms, or writes posting history.
 The history ID is fictional. Do not run the retry examples in the email.
+The **Preview retry** buttons simulate confirmation without publishing
+or writing history.
 
 ```bash
 curl -X POST -H "X-Api-Key: $BARRET_API_KEY" \
@@ -2514,6 +2516,20 @@ the API path and JSON body together. Use the
 [test notification](#test-failure-notification-email) to preview the
 layout without publishing a post.
 
+#### Retry from an email
+
+Choose **Review retry** for the failed platform, then confirm in the
+browser. This reuses the stored post and requires no API key. If delivery
+was uncertain, check the account for the post and any thread segments
+before checking the confirmation box. The result shows the new history
+ID when a retry was attempted.
+
+Keep the email private. Anyone with a link can confirm that one delivery
+for up to 24 hours. Opening it does not send a post. Successful platforms,
+partial threads and unavailable snapshots have no button. The manual
+[history retry](#manual-retries-from-history) remains available for
+eligible deliveries after a link expires.
+
 Each alert lists failed platforms, error codes, the job and run IDs, and
 the posting history ID for each final attempt. RSS runs can contain multiple
 posts. Even one post can have different final history IDs per platform.
@@ -2531,6 +2547,7 @@ An email failure is logged and never causes another publish.
 | Config Key | Aspire Parameter | Environment Variable | Required | Default | Description |
 |---|---|---|---|---|---|
 | `Email:Enabled` | — | `Email__Enabled` | No | `false` | Enable alerts. |
+| `Email:RetryBaseUrl` | `email-retry-base-url` | `Email__RetryBaseUrl` | No | `https://api.barretblake.com` | HTTPS API origin for retry links. Aspire uses `https://localhost:7108`. |
 | `Email:SmtpHost` | — | `Email__SmtpHost` | Yes* | — | SMTP host. |
 | `Email:SmtpPort` | — | `Email__SmtpPort` | No | `587` | SMTP port. |
 | `Email:UseSsl` | — | `Email__UseSsl` | No | `true` | Use STARTTLS. |

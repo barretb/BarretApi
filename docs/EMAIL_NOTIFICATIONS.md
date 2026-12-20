@@ -15,6 +15,33 @@ job failure message still applies. There is no daily suppression.
 
 ## Reading an alert
 
+### Retry in the browser
+
+Select **Review retry** for a single platform. The button opens a review
+page. Check the platform and history ID, then confirm to retry the
+original content. If delivery was uncertain, verify that neither the
+post nor any thread segment exists before checking the box. Close the
+page to cancel. Save the new history ID if a delivery fails again.
+
+Each link is private. Anyone with it can confirm that specific delivery
+for up to 24 hours. Do not forward the email. The existing history claim
+prevents a second send from the same entry for that platform. If the link
+expires, check posting history and use the manual instructions below.
+
+The button opens `GET /api/notifications/retry`. Its protected credential
+is in the URL fragment. The page removes it from the address bar and
+sends it in a JSON body to `POST /api/notifications/retry` for review.
+Only an explicit retry action can publish. No API key is embedded.
+Use JavaScript and the original link. If an email client removes the
+fragment, use the manual instructions.
+
+Set the [email retry origin](../README.md#email-notifications) to the
+HTTPS origin of the API that sent the alert. Keep the ASP.NET Core Data
+Protection keys available across instances and restarts. An unavailable
+key invalidates the link. An invalid origin leaves the manual path only.
+
+### Manual retry
+
 Each email includes HTML and plain text. In the HTML view, start with the
 history lookup for the affected post, then read the heading above each
 platform and error code.
@@ -98,6 +125,8 @@ To disable email notifications, set `Enabled` to `false` or remove the Email con
 
 Send an empty `POST /api/notifications/test-failure` with the `X-Api-Key`
 header to send a simulated failure alert to the configured recipient.
+Use **Preview retry** to try the confirmation page. The simulation never
+calls the publishing service.
 This uses the configured SMTP server without contacting social platforms
 or creating posting history. See the
 [request example](../README.md#test-failure-notification-email)

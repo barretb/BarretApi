@@ -229,9 +229,15 @@ public sealed class SocialPostService(
 		}
 	}
 
-	public async Task<IReadOnlyList<PlatformPostResult>> PostAsync(
+	public Task<IReadOnlyList<PlatformPostResult>> PostAsync(
 		SocialPost post,
 		CancellationToken cancellationToken = default)
+	{
+		return PostWithFailuresAsync(post, null, cancellationToken);
+	}
+
+	internal async Task<IReadOnlyList<PlatformPostResult>> PostWithFailuresAsync(
+		SocialPost post, AutomatedPostFailures? directFailures, CancellationToken cancellationToken)
 	{
 		var job = PostingJobScope.Current;
 		if (job is not null)
@@ -278,7 +284,7 @@ public sealed class SocialPostService(
 				entry = await _history.RecordAsync(post, results, started, details, retrying, plan.Images);
 			}
 
-			job?.Failures.RecordBatch(post.Source, attempt, results, retrying, entry);
+			(job?.Failures ?? directFailures)?.RecordBatch(post.Source, attempt, results, retrying, entry);
 			if (job is null || pending.Count == 0)
 			{
 				break;

@@ -1,17 +1,22 @@
 ﻿using System.Net.Mail;
 using System.Net.Mime;
 using System.Text;
+using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using static System.Net.WebUtility;
 
 namespace BarretApi.Infrastructure.Services;
 
-internal static class FailureEmailFormatter
+internal sealed class FailureEmailFormatter(IEmailRetryLinkFactory? links, bool simulation)
 {
+	private readonly IEmailRetryLinkFactory? _links = links;
+	private readonly bool _simulation = simulation;
+	private bool _hasButtons;
 	private const string CodeStyle = "font:13px/1.55 Consolas,monospace;word-break:break-all;overflow-wrap:anywhere;";
 	private const string LabelStyle = "font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;";
 
-	public static MailMessage CreateMessage(string postType, FailureEmailDetails details, IDictionary<string, string>? context)
+	public static MailMessage CreateMessage(string postType, FailureEmailDetails details, IDictionary<string, string>? context,
+		IEmailRetryLinkFactory? links = null)
 	{
 		var job = postType.StartsWith("job:", StringComparison.Ordinal);
 		var name = job ? postType[4..] : postType;
@@ -24,7 +29,8 @@ internal static class FailureEmailFormatter
 			BodyEncoding = Encoding.UTF8
 		};
 		// MailMessage emits the text body first, then the preferred HTML alternative.
-		var html = Html(name, details, context, timestamp);
+		var formatter = new FailureEmailFormatter(links, details.TestNotice is not null);
+		var html = formatter.Html(name, details, context, timestamp);
 		message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(html, Encoding.UTF8, MediaTypeNames.Text.Html));
 		return message;
 	}
@@ -49,7 +55,7 @@ internal static class FailureEmailFormatter
 		return body.AppendLine($"Timestamp: {timestamp}").ToString();
 	}
 
-	private static string Html(string name, FailureEmailDetails details, IDictionary<string, string>? context, string timestamp)
+	private string Html(string name, FailureEmailDetails details, IDictionary<string, string>? context, string timestamp)
 	{
 		var content = new StringBuilder();
 		if (details.TestNotice is { } notice)
@@ -78,17 +84,24 @@ internal static class FailureEmailFormatter
 			""";
 	}
 
-	private static void AppendInstructions(StringBuilder content, FailureEmailDetails details)
+	private void AppendInstructions(StringBuilder content, FailureEmailDetails details)
 	{
+		var noticePosition = content.Length;
 		if (details.HasHistory)
 		{
 			content.AppendLine($"<p style=\"margin:6px 0 14px\">{FailureEmailDetails.CheckHistory}</p>");
 			var jsonHeader = details.CanRetry ? FailureEmailDetails.JsonHeader : string.Empty;
-			content.AppendLine($"<p style=\"font-size:14px;color:#40546a\">{FailureEmailDetails.Headers} {jsonHeader}</p>");
+			content.AppendLine($"<p style=\"font-size:14px;color:#40546a\"><strong>Manual API option</strong> &middot; {FailureEmailDetails.Headers} {jsonHeader}</p>");
 		}
 		foreach (var batch in details.Batches)
 		{
 			AppendBatch(content, batch);
+		}
+		if (_hasButtons)
+		{
+			content.Insert(noticePosition, _simulation
+				? "<p>Try the preview buttons below. They cannot publish anything.</p>"
+				: "<p><strong>Choose a platform below and confirm in your browser.</strong> Each private link expires in 24 hours. Anyone with the link can retry that delivery. Do not forward this email.</p>");
 		}
 		if (details.CanRetry)
 		{
@@ -96,7 +109,7 @@ internal static class FailureEmailFormatter
 		}
 	}
 
-	private static void AppendBatch(StringBuilder content, FailureBatch batch)
+	private void AppendBatch(StringBuilder content, FailureBatch batch)
 	{
 		content.AppendLine($"<h2 style=\"font-size:18px;border-top:1px solid #ccd8e2;padding-top:16px;margin:20px 0 6px\">{HtmlEncode(batch.Source)} &middot; Attempt {batch.Attempt}</h2>");
 		if (batch.PublicationId is not null)
@@ -114,11 +127,11 @@ internal static class FailureEmailFormatter
 		}
 		foreach (var group in batch.Groups)
 		{
-			AppendGroup(content, group, batch.HistoryPath);
+			AppendGroup(content, group, batch);
 		}
 	}
 
-	private static void AppendGroup(StringBuilder content, FailureGroup group, string? path)
+	private void AppendGroup(StringBuilder content, FailureGroup group, FailureBatch batch)
 	{
 		var (title, color, background) = group.Action switch
 		{
@@ -134,11 +147,29 @@ internal static class FailureEmailFormatter
 			content.AppendLine($"<div><strong>{HtmlEncode(DisplayName(failure.Platform))}</strong> &nbsp; <code style=\"{CodeStyle}\">{HtmlEncode(failure.Code)}</code></div>");
 		}
 		content.AppendLine($"<div style=\"margin-top:6px\">{HtmlEncode(group.Guidance)}</div>");
-		if (path is not null && group.RetryBody() is { } json)
+		if (batch.HistoryId is { } id && group.RetryBody() is { } json)
 		{
-			content.AppendLine(Request("POST", $"{path}/retry", json));
+			AppendButtons(content, group, id, color);
+			content.AppendLine(Request("POST", $"{batch.HistoryPath}/retry", json));
 		}
 		content.AppendLine("</div>");
+	}
+
+	private void AppendButtons(StringBuilder content, FailureGroup group, string historyId, string color)
+	{
+		foreach (var failure in group.Failures)
+		{
+			var url = _links?.Create(historyId, failure, _simulation);
+			if (url is null)
+			{
+				continue;
+			}
+			_hasButtons = true;
+			var label = _simulation ? "Preview retry" : "Review retry";
+			content.AppendLine($"""
+				<a href="{HtmlEncode(url)}" rel="noreferrer" style="display:inline-block;margin:12px 8px 2px 0;background:{color};border-radius:6px;color:white;font-weight:bold;text-decoration:none;padding:11px 16px">{label} for {HtmlEncode(DisplayName(failure.Platform))}</a>
+				""");
+		}
 	}
 
 	private static string Request(string method, string path, string? json = null)

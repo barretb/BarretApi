@@ -47,6 +47,7 @@ public sealed class ScheduledSocialPostProcessor(
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			ScheduledSocialPostRecord? claimed = null;
+			PostHistoryDetails? history = null;
 			try
 			{
 				claimed = await _scheduledSocialPostRepository.TryClaimAsync(
@@ -60,7 +61,7 @@ public sealed class ScheduledSocialPostProcessor(
 				attemptedCount++;
 				if (claimed.Status == ScheduledPostStatus.Processing)
 				{
-					await ProcessClaimAsync(claimed, cancellationToken);
+					history = await ProcessClaimAsync(claimed, cancellationToken);
 				}
 
 				if (claimed.Status == ScheduledPostStatus.Published)
@@ -95,9 +96,7 @@ public sealed class ScheduledSocialPostProcessor(
 
 			try
 			{
-				await NotifyScheduledPostFailureAsync(claimed, claimed.DeliveryResults,
-					claimed.LastErrorCode ?? "PUBLISH_FAILED",
-					claimed.LastErrorMessage ?? "One or more deliveries failed.", cancellationToken);
+				await NotifyScheduledPostFailureAsync(claimed, history, cancellationToken);
 			}
 			catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
 			{
@@ -130,9 +129,10 @@ public sealed class ScheduledSocialPostProcessor(
 		return summary;
 	}
 
-	private async Task ProcessClaimAsync(ScheduledSocialPostRecord record, CancellationToken cancellationToken)
+	private async Task<PostHistoryDetails?> ProcessClaimAsync(ScheduledSocialPostRecord record, CancellationToken cancellationToken)
 	{
 		var attempted = new List<PlatformPostResult>();
+		PostHistoryDetails? history = null;
 		try
 		{
 			await DeliverClaimAsync(record, attempted, cancellationToken);
@@ -141,9 +141,10 @@ public sealed class ScheduledSocialPostProcessor(
 		{
 			if (_history is not null && attempted.Count > 0)
 			{
-				await _history.RecordScheduledAsync(record, attempted);
+				history = await _history.RecordScheduledAsync(record, attempted);
 			}
 		}
+		return history;
 	}
 
 	private async Task DeliverClaimAsync(ScheduledSocialPostRecord record, List<PlatformPostResult> attempted, CancellationToken cancellationToken)
@@ -286,9 +287,7 @@ public sealed class ScheduledSocialPostProcessor(
 
 	private async Task NotifyScheduledPostFailureAsync(
 		ScheduledSocialPostRecord record,
-		IReadOnlyList<PlatformPostResult> platformResults,
-		string errorCode,
-		string errorMessage,
+		PostHistoryDetails? history,
 		CancellationToken cancellationToken)
 	{
 		if (_emailNotificationService is null)
@@ -296,11 +295,17 @@ public sealed class ScheduledSocialPostProcessor(
 			return;
 		}
 
+		var platformResults = record.DeliveryResults;
+		var details = new AutomatedPostFailures();
+		if (history is not null && record.DeliveryTrackingEnabled)
+		{
+			details.RecordBatch("scheduled", record.AttemptCount, platformResults, [], history);
+		}
 		var failures = platformResults.Where(r => !r.Success).ToList();
 		var errorDetails = failures.Count > 0
 			? string.Join("\n\n", failures.Select(f =>
 				$"Platform: {f.Platform}\nError Code: {f.ErrorCode ?? "N/A"}\nError Message: {f.ErrorMessage ?? "N/A"}"))
-			: $"Error Code: {errorCode}\nError Message: {errorMessage}";
+			: $"Error Code: {record.LastErrorCode ?? "PUBLISH_FAILED"}\nError Message: {record.LastErrorMessage ?? "One or more deliveries failed."}";
 
 		var context = new Dictionary<string, string>
 		{
@@ -316,7 +321,7 @@ public sealed class ScheduledSocialPostProcessor(
 
 		await _emailNotificationService.SendPostFailureNotificationAsync(
 			"Scheduled Social Post",
-			new FailureEmailDetails(errorDetails),
+			details.BuildEmail(errorDetails),
 			context,
 			cancellationToken);
 

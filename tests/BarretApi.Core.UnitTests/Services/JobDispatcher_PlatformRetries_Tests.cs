@@ -389,6 +389,68 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 	}
 
 	[Fact]
+	public async Task IncludesFailedDelivery_GivenDirectPromotion()
+	{
+		_feed.ReadEntriesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([Entry("one")]);
+		_downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>())
+			.Returns(new ImageData { Content = [1], ContentType = "image/jpeg", AltText = "test" });
+		SetResults(_mastodon, "RATE_LIMITED");
+
+		await PromotionService(false).RunAsync();
+
+		AssertMastodonRetry();
+	}
+
+	[Fact]
+	public async Task IncludesFailedDelivery_GivenDirectSatellitePost()
+	{
+		var client = Substitute.For<INasaGibsClient>();
+		client.GetSnapshotAsync(Arg.Any<GibsSnapshotRequest>(), Arg.Any<CancellationToken>())
+			.Returns(new GibsSnapshotEntry([1], new DateOnly(2026, 12, 19), NasaGibsOptions.Noaa21, 100, 100, "image/jpeg"));
+		var satellite = new NasaGibsPostService(client, _service, Options.Create(new NasaGibsOptions()),
+			NullLogger<NasaGibsPostService>.Instance, _email);
+		SetResults(_mastodon, "RATE_LIMITED");
+
+		await satellite.PostAsync(null, null, null, null, null, null, null, null, null, null, ["bluesky", "mastodon"]);
+
+		AssertMastodonRetry();
+	}
+
+	[Fact]
+	public async Task IncludesFailedDelivery_GivenScheduledPostWithHistory()
+	{
+		var queue = Substitute.For<IScheduledSocialPostRepository>();
+		var record = new ScheduledSocialPostRecord
+		{
+			ScheduledPostId = "queued",
+			ScheduledForUtc = DateTimeOffset.UtcNow,
+			CreatedAtUtc = DateTimeOffset.UtcNow,
+			Status = ScheduledPostStatus.Processing,
+			Text = "example",
+			DeliveryTrackingEnabled = true,
+			TargetPlatforms = ["bluesky", "mastodon"],
+			AttemptCount = 1
+		};
+		queue.GetDueForProcessingAsync(Arg.Any<DateTimeOffset>(), 1, Arg.Any<CancellationToken>()).Returns([record]);
+		queue.TryClaimAsync("queued", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(record);
+		var processor = new ScheduledSocialPostProcessor(queue, _service, _store, Options.Create(new ScheduledSocialPostOptions()),
+			NullLogger<ScheduledSocialPostProcessor>.Instance, _email, new PostHistoryWriter(_repository, NullLogger<PostHistoryWriter>.Instance, _store));
+		SetResults(_mastodon, "RATE_LIMITED");
+
+		await processor.ProcessDueAsync(1);
+
+		AssertMastodonRetry();
+	}
+
+	private void AssertMastodonRetry()
+	{
+		var message = _messages.Single();
+		message.ShouldContain($"POST /api/social-posts/history/{_history.Single().Id}/retry");
+		message.ShouldContain("""{"platforms":["mastodon"]}""");
+		message.ShouldNotContain("bluesky");
+	}
+
+	[Fact]
 	public async Task SuppressesLegacySatelliteAlert_GivenRetryExhaustion()
 	{
 		var client = Substitute.For<INasaGibsClient>();
@@ -479,14 +541,18 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 	{
 		_job.JobType = "rss-promotion";
 		_job.ArgumentsJson = null;
+		return Dispatcher(new RssPromotionJobHandler(PromotionService(reminders), NullLogger<RssPromotionJobHandler>.Instance));
+	}
+
+	private BlogPromotionOrchestrator PromotionService(bool reminders)
+	{
 		var options = Options.Create(new BlogPromotionOptions
 		{
 			FeedUrl = "https://example.org/feed",
 			EnableReminderPosts = reminders,
 			TableStorage = new BlogPromotionTableStorageOptions { ConnectionString = "UseDevelopmentStorage=true" }
 		});
-		var service = new BlogPromotionOrchestrator(_feed, _promotions, _service, options, NullLogger<BlogPromotionOrchestrator>.Instance, _email);
-		return Dispatcher(new RssPromotionJobHandler(service, NullLogger<RssPromotionJobHandler>.Instance));
+		return new BlogPromotionOrchestrator(_feed, _promotions, _service, options, NullLogger<BlogPromotionOrchestrator>.Instance, _email);
 	}
 
 	private static BlogFeedEntry Entry(string id)

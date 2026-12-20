@@ -41,7 +41,7 @@ public sealed record FailureGroup(FailureAction Action, IReadOnlyList<PlatformFa
 public sealed record FailureEmailDetails(string Message)
 {
 	public const string MissingHistory = "Posting history ID unavailable. Check the job logs and provider accounts before taking action.";
-	public const string CheckHistory = "Check the latest history first. Rerunning the job can duplicate successful posts.";
+	public const string CheckHistory = "Check the latest history first. Repeating the entire post can duplicate successful deliveries.";
 	public const string Headers = "Use your X-Api-Key header for each request.";
 	public const string JsonHeader = "For POST, set Content-Type to application/json and send the JSON shown below the path.";
 	public const string FollowUp = "If a retry fails, use the new history ID returned in post.id for the next attempt.";

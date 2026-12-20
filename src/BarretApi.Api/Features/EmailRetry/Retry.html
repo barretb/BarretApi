@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Review delivery · BarretApi</title>
+	<style nonce="__NONCE__">
+		* { box-sizing: border-box }
+		body { margin: 0; background: #eef3f7; color: #203449; font: 16px/1.55 system-ui,sans-serif }
+		main { max-width: 34rem; margin: min(12vh,6rem) auto; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 32px #112b4210 }
+		header { background: #112b42; border-top: 5px solid #2dd4bf; color: #99f6e4; font-size: .8rem; font-weight: bold; letter-spacing: .1em }
+		header, section { padding: 1.5rem }
+		h1 { margin: .5rem 0 0; color: white; font-size: 1.6rem; letter-spacing: normal; line-height: 1.25 }
+		p { margin: 0 0 1rem }
+		small, code { display: block; color: #465d73 }
+		code { font-size: .875rem; overflow-wrap: anywhere }
+		label { display: block; padding: 1rem; background: #fffbeb; border-left: 4px solid #854d0e; color: #733f08 }
+		[hidden] { display: none }
+		input { accent-color: #065f56; width: 1.1rem; height: 1.1rem; vertical-align: middle }
+		button { width: 100%; padding: .85rem; margin: 1.25rem 0 .75rem; border: 0; border-radius: 6px; background: #065f56; color: white; font: inherit; font-weight: bold; cursor: pointer }
+		button:disabled { background: #536779; cursor: default }
+		button:focus-visible, input:focus-visible { outline: 3px solid #0284c7; outline-offset: 3px }
+	</style>
+</head>
+<body>
+	<main>
+		<header>BARRETAPI &nbsp; / &nbsp; DELIVERY<h1 id="title">Review retry</h1></header>
+		<section>
+			<noscript>Enable JavaScript and reopen the email link, or use the manual instructions in your email.</noscript>
+			<p id="status" role="status"></p>
+			<p id="receipt" hidden><small id="caption">Posting history ID</small><code id="historyId"></code></p>
+			<div id="actions" hidden>
+				<label id="warning" hidden><input id="verified" type="checkbox"> I checked the account and confirmed the post is absent, including any part of a thread.</label>
+				<button id="confirm" type="button" disabled>Confirm retry</button>
+				<small>Close this page to cancel. No other platforms will be retried.</small>
+			</div>
+		</section>
+	</main>
+	<script nonce="__NONCE__">
+		const el = id => document.getElementById(id);
+		const token = location.hash.slice(1);
+		history.replaceState(null, '', location.pathname);
+		const names = { bluesky: 'Bluesky', mastodon: 'Mastodon', linkedin: 'LinkedIn' };
+		async function request(action) {
+			const response = await fetch(location.pathname, {
+				method: 'POST', credentials: 'omit', redirect: 'error',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ token, action, confirmNotPublished: el('verified').checked })
+			});
+			const result = await response.json();
+			if (!result.message) throw new Error();
+			el('status').textContent = result.message;
+			el('receipt').hidden = !result.historyId;
+			el('historyId').textContent = result.historyId || '';
+			return { ...result, ok: response.ok };
+		}
+
+		async function review() {
+			if (!token) {
+				el('status').textContent = 'Open the complete link from your failure notification email.';
+				return;
+			}
+			el('status').textContent = 'Checking your link…';
+			const ticket = await request('review');
+			if (!ticket.ok) return;
+			const name = names[ticket.platform];
+			el('title').textContent = (ticket.simulation ? 'Preview retry for ' : 'Retry on ') + name;
+			el('status').textContent = ticket.simulation
+				? 'Test only. This preview cannot post to social media.'
+				: 'This will resend the original content to ' + name + ' only. Check that the issue is resolved before continuing.';
+			el('actions').hidden = false;
+			el('warning').hidden = !ticket.requiresVerification;
+			const button = el('confirm');
+			button.textContent = ticket.simulation ? 'Simulate retry' : 'Confirm retry on ' + name;
+			button.disabled = ticket.requiresVerification;
+			el('verified').onchange = () => { button.disabled = !el('verified').checked; };
+			button.onclick = async () => {
+				button.disabled = true;
+				el('actions').hidden = true;
+				el('status').textContent = 'Checking delivery…';
+				try {
+					const result = await request('retry');
+					el('caption').textContent = 'New posting history ID';
+					el('title').textContent = result.ok ? (result.simulation ? 'Preview complete' : 'Published on ' + name) : 'Check delivery';
+				} catch {
+					el('title').textContent = 'Delivery status unknown';
+					el('status').textContent = 'Check the platform and posting history before trying again.';
+				}
+			};
+		}
+		review().catch(() => { el('status').textContent = 'Could not verify this link. Reopen it from your email or check posting history.'; });
+	</script>
+</body>
+</html>

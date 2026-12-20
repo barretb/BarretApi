@@ -18,9 +18,11 @@ public sealed class FailureEmailFormatter_CreateMessage_Tests
 		var service = new TestFailureNotificationService(sender);
 		await service.SendAsync(CancellationToken.None);
 		var args = sender.ReceivedCalls().Single().GetArguments();
+		var links = Substitute.For<IEmailRetryLinkFactory>();
+		links.Create(Arg.Any<string>(), Arg.Any<PlatformFailure>(), true).Returns("https://example.org/#simulation");
 
 		using var message = FailureEmailFormatter.CreateMessage((string)args[0]!, (FailureEmailDetails)args[1]!,
-			(IDictionary<string, string>?)args[2]);
+			(IDictionary<string, string>?)args[2], links);
 		var html = WebUtility.HtmlDecode(ReadHtml(message));
 
 		message.Subject.ShouldBe("BarretApi job alert — [TEST] Power Automate Tip of the Day");
@@ -28,6 +30,10 @@ public sealed class FailureEmailFormatter_CreateMessage_Tests
 		message.Body.ShouldStartWith("TEST ONLY.");
 		message.Body.ShouldNotContain("<div");
 		html.ShouldContain("TEST ONLY.");
+		html.ShouldContain("Preview retry for Mastodon");
+		html.ShouldContain("Preview retry for LinkedIn");
+		html.ShouldNotContain(">Review retry for");
+		message.Body.ShouldNotContain("#simulation");
 		html.ShouldContain("test-email-only");
 		html.ShouldContain("X-Api-Key");
 		html.ShouldContain("post.id");
@@ -53,7 +59,10 @@ public sealed class FailureEmailFormatter_CreateMessage_Tests
 			Batches = [new("rss", 1, historyId, null, [new("bluesky", "PLATFORM_ERROR", action)])]
 		};
 
-		using var message = FailureEmailFormatter.CreateMessage("job:daily", details, null);
+		var links = Substitute.For<IEmailRetryLinkFactory>();
+		using var message = FailureEmailFormatter.CreateMessage("job:daily", details, null, links);
+
+		links.ReceivedCalls().ShouldBeEmpty();
 
 		foreach (var body in new[] { message.Body, ReadHtml(message) })
 		{
@@ -62,6 +71,50 @@ public sealed class FailureEmailFormatter_CreateMessage_Tests
 			body.ShouldNotContain("confirmNotPublished");
 			body.ShouldNotContain("POST", Case.Sensitive);
 		}
+	}
+
+	[Fact]
+	public void KeepsManualRetryOnly_GivenUnavailableLink()
+	{
+		var links = Substitute.For<IEmailRetryLinkFactory>();
+		links.Create(Arg.Any<string>(), Arg.Any<PlatformFailure>(), false).Returns((string?)null);
+		var details = new FailureEmailDetails("Failed")
+		{
+			Batches = [new("rss", 1, "receipt", null, [new("mastodon", "RATE_LIMITED", FailureAction.Retry)])]
+		};
+
+		using var message = FailureEmailFormatter.CreateMessage("job:daily", details, null, links);
+		var html = ReadHtml(message);
+
+		html.ShouldContain("/api/social-posts/history/receipt/retry");
+		html.ShouldNotContain("href=");
+		html.ShouldNotContain("confirm in your browser");
+	}
+
+	[Fact]
+	public void CreatesOnePrivateLinkPerPlatform_GivenTwoRetryableFailures()
+	{
+		var links = Substitute.For<IEmailRetryLinkFactory>();
+		links.Create("receipt", Arg.Any<PlatformFailure>(), false)
+			.Returns(c => "https://alerts.example.org/#" + c.Arg<PlatformFailure>().Platform);
+		var details = new FailureEmailDetails("Failed")
+		{
+			Batches = [new("rss", 2, "receipt", null, [
+				new("mastodon", "RATE_LIMITED", FailureAction.Retry),
+				new("linkedin", "AUTH_FAILED", FailureAction.Retry)])]
+		};
+
+		using var message = FailureEmailFormatter.CreateMessage("job:daily", details, null, links);
+		var html = ReadHtml(message);
+
+		html.ShouldContain("Review retry for Mastodon");
+		html.ShouldContain("Review retry for LinkedIn");
+		html.ShouldContain("https://alerts.example.org/#mastodon");
+		html.ShouldContain("https://alerts.example.org/#linkedin");
+		html.ShouldContain("24 hours");
+		html.ShouldContain("Do not forward");
+		message.Body.ShouldNotContain("https://alerts.example.org/");
+		links.ReceivedCalls().Count().ShouldBe(2);
 	}
 
 	[Fact]

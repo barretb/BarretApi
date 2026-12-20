@@ -1,4 +1,5 @@
 ﻿using BarretApi.Api.Auth;
+using BarretApi.Api.Features.EmailRetry;
 using BarretApi.Api.Scheduling;
 using BarretApi.Api.Validation;
 using BarretApi.Core.Configuration;
@@ -180,6 +181,9 @@ builder.Services.AddSingleton<IEmailRateLimiter>(sp =>
 		sp.GetRequiredService<ILogger<InMemoryEmailRateLimiter>>());
 });
 builder.Services.AddSingleton<IEmailNotificationService, SmtpEmailNotificationService>();
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<EmailRetryLinks>();
+builder.Services.AddSingleton<IEmailRetryLinkFactory>(sp => sp.GetRequiredService<EmailRetryLinks>());
 builder.Services.AddSingleton<TestFailureNotificationService>();
 builder.Services.AddSingleton<IBlogPromotionOrchestrator, BlogPromotionOrchestrator>();
 builder.Services.AddSingleton<IScheduledSocialPostProcessor, ScheduledSocialPostProcessor>();

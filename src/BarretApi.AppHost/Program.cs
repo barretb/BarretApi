@@ -11,6 +11,7 @@ var linkedInTokenStorageTableName = builder.AddParameter("linkedin-token-storage
 var mastodonInstanceUrl = builder.AddParameter("mastodon-instance-url");
 var mastodonAccessToken = builder.AddParameter("mastodon-access-token", secret: true);
 var authApiKey = builder.AddParameter("auth-api-key", secret: true);
+var emailRetryBaseUrl = builder.AddParameter("email-retry-base-url");
 var blogPromotionFeedUrl = builder.AddParameter("blog-promotion-feed-url");
 var blogPromotionRecentDaysWindow = builder.AddParameter("blog-promotion-recent-days-window");
 var blogPromotionEnableReminderPosts = builder.AddParameter("blog-promotion-enable-reminder-posts");
@@ -70,6 +71,7 @@ builder.AddDotnetProject("api", "../BarretApi.Api/BarretApi.Api.csproj")
 	.WithEnvironment("Mastodon__InstanceUrl", mastodonInstanceUrl)
 	.WithEnvironment("Mastodon__AccessToken", mastodonAccessToken)
 	.WithEnvironment("Auth__ApiKey", authApiKey)
+	.WithEnvironment("Email__RetryBaseUrl", emailRetryBaseUrl)
 	.WithEnvironment("BlogPromotion__FeedUrl", blogPromotionFeedUrl)
 	.WithEnvironment("BlogPromotion__RecentDaysWindow", blogPromotionRecentDaysWindow)
 	.WithEnvironment("BlogPromotion__EnableReminderPosts", blogPromotionEnableReminderPosts)
