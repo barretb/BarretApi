@@ -3,6 +3,7 @@ using System.Net.Mail;
 using System.Text;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
+using BarretApi.Core.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,7 +18,7 @@ public sealed class SmtpEmailNotificationService(
     private readonly IEmailRateLimiter _emailRateLimiter = emailRateLimiter;
     private readonly ILogger<SmtpEmailNotificationService> _logger = logger;
 
-    public async Task SendPostFailureNotificationAsync(
+    public async Task<EmailDeliveryStatus> SendPostFailureNotificationAsync(
         string postType,
         string errorDetails,
         IDictionary<string, string>? additionalContext = null,
@@ -26,7 +27,7 @@ public sealed class SmtpEmailNotificationService(
         if (!_options.Enabled)
         {
             _logger.LogDebug("Email notifications are disabled, skipping notification for {PostType} failure", postType);
-            return;
+            return EmailDeliveryStatus.Disabled;
         }
 
         try
@@ -53,10 +54,8 @@ public sealed class SmtpEmailNotificationService(
 
             await smtpClient.SendMailAsync(message, cancellationToken);
 
-            _logger.LogInformation(
-                "Failure notification email sent successfully for {PostType} to {ToAddress}",
-                postType,
-                _options.ToAddress);
+            _logger.LogInformation("SMTP accepted the failure notification for {PostType}", postType);
+            return EmailDeliveryStatus.Accepted;
         }
         catch (Exception ex)
         {
@@ -64,6 +63,7 @@ public sealed class SmtpEmailNotificationService(
                 ex,
                 "Failed to send email notification for {PostType} failure",
                 postType);
+            return EmailDeliveryStatus.Failed;
         }
     }
 

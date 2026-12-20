@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
@@ -254,7 +254,7 @@ public sealed class JobDispatcher_Retry_Tests
                 Arg.Any<string>(),
                 Arg.Any<IDictionary<string, string>>(),
                 Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("smtp down")));
+            .Returns(Task.FromException<EmailDeliveryStatus>(new InvalidOperationException("smtp down")));
         var handler = new SequenceHandler(() => JobExecutionResult.Fail("always"));
         SetDue(CreateJob(maxRetryCount: 0));
 

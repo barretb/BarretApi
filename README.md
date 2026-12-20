@@ -15,6 +15,7 @@ for long posts and automated blog promotion from an RSS feed.
   - [Centralized posting history](#centralized-posting-history)
   - [Manual retries from history](#manual-retries-from-history)
   - [Automated post retries](#automated-post-retries)
+  - [Test failure notification email](#test-failure-notification-email)
   - [Scheduled Post Management](#scheduled-post-management)
   - [POST /api/social-posts/scheduled/process — Process Due Scheduled Posts](#post-apisocial-postsscheduledprocess--process-due-scheduled-posts)
   - [POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion](#post-apisocial-postsrss-promotion--trigger-rss-blog-promotion)
@@ -631,6 +632,33 @@ If any platform still fails, the scheduler sends one
 [failure email](#email-notifications) for the run, including partial
 deliveries. Use the history ID and request body next to each failure to
 [retry that platform](#manual-retries-from-history).
+
+### Test failure notification email
+
+Send an empty `POST /api/notifications/test-failure` with your API key.
+Each request sends one `[TEST]` alert to the recipient in the
+[email settings](#email-notifications). The API uses the regular failure
+email template with simulated Mastodon and LinkedIn failures. It never
+runs a job, contacts social platforms, or writes posting history.
+The history ID is fictional. Do not run the retry examples in the email.
+
+```bash
+curl -X POST -H "X-Api-Key: $BARRET_API_KEY" \
+  https://api.barretblake.com/api/notifications/test-failure
+```
+
+HTTP 200 confirms SMTP acceptance. Inbox delivery can still fail.
+
+```json
+{
+  "accepted": true,
+  "message": "The SMTP server accepted the test email."
+}
+```
+
+The API returns 400 for a body or query parameters, 401 for a missing or
+invalid key, 502 if SMTP acceptance cannot be confirmed, and 503 when
+email notifications are disabled.
 
 ### Scheduled Post Management
 

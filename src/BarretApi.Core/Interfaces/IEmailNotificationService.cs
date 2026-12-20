@@ -1,8 +1,10 @@
+﻿using BarretApi.Core.Models;
+
 namespace BarretApi.Core.Interfaces;
 
 public interface IEmailNotificationService
 {
-    Task SendPostFailureNotificationAsync(
+    Task<EmailDeliveryStatus> SendPostFailureNotificationAsync(
         string postType,
         string errorDetails,
         IDictionary<string, string>? additionalContext = null,

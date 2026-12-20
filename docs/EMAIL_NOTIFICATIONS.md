@@ -85,8 +85,12 @@ To disable email notifications, set `Enabled` to `false` or remove the Email con
 
 ## Testing
 
-Use a local SMTP receiver and simulated provider failures to verify delivery
-without publishing live posts or changing production credentials.
+Send an empty `POST /api/notifications/test-failure` with the `X-Api-Key`
+header to send a simulated failure alert to the configured recipient.
+This uses the configured SMTP server without contacting social platforms
+or creating posting history. See the
+[request example](../README.md#test-failure-notification-email)
+for response codes and retry guidance.
 
 ## Troubleshooting
 

@@ -52,7 +52,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		_store.UploadAsync(Arg.Any<string>(), 0, Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
 			.Returns("private/snapshot");
 		_email.SendPostFailureNotificationAsync(Arg.Any<string>(), Arg.Do<string>(_messages.Add),
-			Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+			Arg.Any<IDictionary<string, string>>(), Arg.Any<CancellationToken>()).Returns(EmailDeliveryStatus.Accepted);
 		var resizer = Substitute.For<IImageResizer>();
 		resizer.ResizeToFit(Arg.Any<byte[]>(), Arg.Any<long>(), Arg.Any<long?>()).Returns(c => c.Arg<byte[]>());
 		_service = new SocialPostService([_blue, _mastodon], new TextShorteningService(), new TextSplitterService(),

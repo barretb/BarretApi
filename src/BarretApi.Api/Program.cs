@@ -180,6 +180,7 @@ builder.Services.AddSingleton<IEmailRateLimiter>(sp =>
 		sp.GetRequiredService<ILogger<InMemoryEmailRateLimiter>>());
 });
 builder.Services.AddSingleton<IEmailNotificationService, SmtpEmailNotificationService>();
+builder.Services.AddSingleton<TestFailureNotificationService>();
 builder.Services.AddSingleton<IBlogPromotionOrchestrator, BlogPromotionOrchestrator>();
 builder.Services.AddSingleton<IScheduledSocialPostProcessor, ScheduledSocialPostProcessor>();
 builder.Services.AddSingleton<SocialPostService>();
