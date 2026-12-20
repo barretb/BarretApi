@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services.Jobs;
@@ -72,7 +72,7 @@ public sealed class RssRandomJobHandler_Tests
         await CreateSut().ExecuteAsync(CreateContext());
 
         await _service.Received(1).SelectAndPostAsync(
-            Arg.Is<RssRandomPostQuery>(q => q!.FeedUrl == "https://blog.example.com/index.xml"),
+            Arg.Is<RssRandomPostQuery>(q => q!.FeedUrl == "https://blog.example.com/index.xml" && q.CooldownDays == 180),
             Arg.Any<CancellationToken>());
     }
 
@@ -83,7 +83,7 @@ public sealed class RssRandomJobHandler_Tests
             .Returns(CreateResult(success: true));
 
         await CreateSut().ExecuteAsync(CreateContext(
-            """{"feedUrl":"https://other.example/feed","platforms":["mastodon"],"excludeTags":["draft"],"maxAgeDays":90,"header":"ICYMI"}"""));
+            """{"feedUrl":"https://other.example/feed","platforms":["mastodon"],"excludeTags":["draft"],"maxAgeDays":90,"header":"ICYMI","cooldownDays":30,"dryRun":true}"""));
 
         await _service.Received(1).SelectAndPostAsync(
             Arg.Is<RssRandomPostQuery>(q =>
@@ -92,8 +92,31 @@ public sealed class RssRandomJobHandler_Tests
                 && q.Platforms[0] == "mastodon"
                 && q.ExcludeTags.Count == 1
                 && q.MaxAgeDays == 90
+                && q.CooldownDays == 30
+                && q.DryRun
                 && q.Header == "ICYMI"),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SkipsWithoutRetry_GivenExhaustedArchive()
+    {
+        _service.SelectAndPostAsync(Arg.Any<RssRandomPostQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<RssRandomPostResult>(new Core.Services.ArchiveCooldownException()));
+
+        var result = await CreateSut().ExecuteAsync(CreateContext());
+
+        result.Success.ShouldBeTrue();
+        result.Summary!.ShouldContain("Skipped");
+    }
+
+    [Fact]
+    public async Task FailsBeforeSelection_GivenInvalidCooldown()
+    {
+        var result = await CreateSut().ExecuteAsync(CreateContext("""{"cooldownDays":-1}"""));
+
+        result.Success.ShouldBeFalse();
+        _service.ReceivedCalls().ShouldBeEmpty();
     }
 
     [Fact]

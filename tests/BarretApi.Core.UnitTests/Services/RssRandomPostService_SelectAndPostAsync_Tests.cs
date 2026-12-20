@@ -1,4 +1,4 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
 using Microsoft.Extensions.Logging;
@@ -7,6 +7,16 @@ using NSubstitute.ExceptionExtensions;
 using Shouldly;
 
 namespace BarretApi.Core.UnitTests.Services;
+
+internal static class ArchiveTestHistory
+{
+    public static ArchiveCooldown Empty()
+    {
+        var history = Substitute.For<IPostHistoryRepository>();
+        history.ListAsync(Arg.Any<PostHistoryQuery>(), Arg.Any<CancellationToken>()).Returns(new PostHistoryPage([], null));
+        return new ArchiveCooldown(history);
+    }
+}
 
 public sealed class RssRandomPostService_SelectAndPostAsync_Tests
 {
@@ -85,7 +95,7 @@ public sealed class RssRandomPostService_SelectAndPostAsync_Tests
         _sut = new RssRandomPostService(
             _feedReader,
             _socialPostService,
-            Substitute.For<ILogger<RssRandomPostService>>());
+            Substitute.For<ILogger<RssRandomPostService>>(), ArchiveTestHistory.Empty(), TimeProvider.System);
     }
 
     [Fact]
@@ -248,7 +258,7 @@ public sealed class RssRandomPostService_PlatformTargeting_Tests
         _sut = new RssRandomPostService(
             _feedReader,
             socialPostService,
-            Substitute.For<ILogger<RssRandomPostService>>());
+            Substitute.For<ILogger<RssRandomPostService>>(), ArchiveTestHistory.Empty(), TimeProvider.System);
     }
 
     [Fact]
@@ -367,7 +377,7 @@ public sealed class RssRandomPostService_TagExclusion_Tests
         _sut = new RssRandomPostService(
             _feedReader,
             socialPostService,
-            Substitute.For<ILogger<RssRandomPostService>>());
+            Substitute.For<ILogger<RssRandomPostService>>(), ArchiveTestHistory.Empty(), TimeProvider.System);
     }
 
     [Fact]
@@ -676,7 +686,7 @@ public sealed class RssRandomPostService_RecencyFiltering_Tests
         _sut = new RssRandomPostService(
             _feedReader,
             socialPostService,
-            Substitute.For<ILogger<RssRandomPostService>>());
+            Substitute.For<ILogger<RssRandomPostService>>(), ArchiveTestHistory.Empty(), TimeProvider.System);
     }
 
     [Fact]
@@ -860,7 +870,7 @@ public sealed class RssRandomPostService_HeaderPrepend_Tests
         _sut = new RssRandomPostService(
             _feedReader,
             socialPostService,
-            Substitute.For<ILogger<RssRandomPostService>>());
+            Substitute.For<ILogger<RssRandomPostService>>(), ArchiveTestHistory.Empty(), TimeProvider.System);
     }
 
     [Fact]

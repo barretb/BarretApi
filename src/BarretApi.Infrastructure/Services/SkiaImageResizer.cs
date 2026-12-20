@@ -12,6 +12,13 @@ public sealed class SkiaImageResizer : IImageResizer
 	private const long MaxDecodePixels = 64_000_000;
 	private static readonly int[] QualitySteps = [85, 75, 65, 55, 45];
 
+	public (int Width, int Height) GetDimensions(byte[] imageBytes)
+	{
+		using var codec = SKCodec.Create(new MemoryStream(imageBytes))
+			?? throw new InvalidOperationException("Failed to read image dimensions.");
+		return (codec.Info.Width, codec.Info.Height);
+	}
+
 	public byte[] ResizeToFit(byte[] imageBytes, long maxBytes, long? maxPixels = null)
 	{
 		ArgumentNullException.ThrowIfNull(imageBytes);

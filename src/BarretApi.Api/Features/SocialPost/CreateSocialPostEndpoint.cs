@@ -1,12 +1,15 @@
-using BarretApi.Core.Services;
+﻿using BarretApi.Core.Services;
 using FastEndpoints;
+using BarretApi.Core.Interfaces;
 using SocialPostModel = BarretApi.Core.Models.SocialPost;
 
 namespace BarretApi.Api.Features.SocialPost;
 
-public sealed class CreateSocialPostEndpoint(SocialPostService postService)
+public sealed class CreateSocialPostEndpoint(SocialPostService postService, ISocialCardGenerator cards)
     : Endpoint<CreateSocialPostRequest, CreateSocialPostResponse>
 {
+    private readonly ISocialCardGenerator _cards = cards;
+    private readonly SocialPostService _postService = postService;
     public override void Configure()
     {
         Post("/api/social-posts");
@@ -14,7 +17,7 @@ public sealed class CreateSocialPostEndpoint(SocialPostService postService)
         Summary(s =>
         {
             s.Summary = "Create a social post (JSON)";
-            s.Description = "Creates a cross-platform post using JSON input. Images are supplied as URL references and downloaded server-side before publishing.";
+            s.Description = "Post or schedule text with image URLs or a generated card. Set dryRun to preview text and images by platform without publishing.";
             s.ExampleRequest = new CreateSocialPostRequest
             {
                 Text = "Hello from BarretApi! #dotnet #aspire",
@@ -135,7 +138,7 @@ public sealed class CreateSocialPostEndpoint(SocialPostService postService)
 
         if (req.DryRun)
         {
-            var previewResults = await postService.PreviewAsync(socialPost, ct);
+            var previewResults = await _postService.PreviewAsync(socialPost, ct);
             var previewResponse = BuildImmediateResponse(previewResults, dryRun: true);
             await Send.ResponseAsync(previewResponse, 200, ct);
             return;
@@ -143,7 +146,7 @@ public sealed class CreateSocialPostEndpoint(SocialPostService postService)
 
         if (socialPost.ScheduledForUtc.HasValue)
         {
-            var scheduledPostId = await postService.ScheduleAsync(socialPost, ct);
+            var scheduledPostId = await _postService.ScheduleAsync(socialPost, ct);
             var scheduledResponse = BuildScheduledResponse(
                 socialPost.ScheduledForUtc.Value,
                 scheduledPostId);
@@ -151,18 +154,20 @@ public sealed class CreateSocialPostEndpoint(SocialPostService postService)
             return;
         }
 
-        var results = await postService.PostAsync(socialPost, ct);
+        var results = await _postService.PostAsync(socialPost, ct);
         var response = BuildImmediateResponse(results);
         var statusCode = DetermineStatusCode(results);
 
         await Send.ResponseAsync(response, statusCode, ct);
     }
 
-    private static SocialPostModel MapToSocialPost(CreateSocialPostRequest req)
+    private SocialPostModel MapToSocialPost(CreateSocialPostRequest req)
     {
+        var card = req.Card is null ? null : _cards.Generate(req.Card.ToCommand(req.Text));
         return new SocialPostModel
         {
-            Text = req.Text ?? string.Empty,
+            Text = string.IsNullOrWhiteSpace(req.Text) ? card?.AltText ?? string.Empty : req.Text,
+            Images = card is null ? [] : [card],
             ScheduledForUtc = req.ScheduledFor?.ToUniversalTime(),
             TargetPlatforms = req.Platforms ?? [],
             Hashtags = req.Hashtags ?? [],
@@ -175,7 +180,7 @@ public sealed class CreateSocialPostEndpoint(SocialPostService postService)
         };
     }
 
-    private static CreateSocialPostResponse BuildImmediateResponse(
+    internal static CreateSocialPostResponse BuildImmediateResponse(
         IReadOnlyList<Core.Models.PlatformPostResult> results,
         bool dryRun = false)
     {
@@ -188,6 +193,7 @@ public sealed class CreateSocialPostEndpoint(SocialPostService postService)
                 PostId = r.PostId,
                 PostUrl = r.PostUrl,
                 ShortenedText = r.PublishedText,
+                ImagePreviews = r.ImagePreviews,
                 Error = r.Success ? null : r.ErrorMessage,
                 ErrorCode = r.Success ? null : r.ErrorCode,
                 Threaded = r.ThreadResults is not null,

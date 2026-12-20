@@ -1,4 +1,4 @@
-using FastEndpoints;
+﻿using FastEndpoints;
 using FluentValidation;
 
 namespace BarretApi.Api.Features.SocialPost;
@@ -7,6 +7,7 @@ public sealed class RssRandomPostValidator : Validator<RssRandomPostRequest>
 {
     public RssRandomPostValidator()
     {
+        RuleFor(x => x.CooldownDays).InclusiveBetween(0, Core.Models.RssRandomPostQuery.MaximumCooldownDays);
         RuleFor(x => x.FeedUrl)
             .NotEmpty()
             .WithMessage("Feed URL is required.");

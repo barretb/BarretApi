@@ -25,6 +25,8 @@ public sealed record PostHistoryDetails
 	public required DateTimeOffset CompletedAtUtc { get; init; }
 	public required string Kind { get; init; }
 	public required string Source { get; init; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string? ArchiveEntryIdentity { get; init; }
 	public required string Status { get; init; }
 	public required string Text { get; init; }
 	public required IReadOnlyList<string> Hashtags { get; init; }

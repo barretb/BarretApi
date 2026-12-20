@@ -18,6 +18,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 	private readonly ITipOfDayRepository _tips = Substitute.For<ITipOfDayRepository>();
 	private readonly IBlogPostPromotionRepository _promotions = Substitute.For<IBlogPostPromotionRepository>();
 	private readonly IBlogFeedReader _feed = Substitute.For<IBlogFeedReader>();
+	private readonly ISocialCardGenerator _cards = Substitute.For<ISocialCardGenerator>();
 	private readonly IImageDownloadService _downloads = Substitute.For<IImageDownloadService>();
 	private readonly ISocialPlatformClient _blue = Client("bluesky");
 	private readonly ISocialPlatformClient _mastodon = Client("mastodon");
@@ -42,6 +43,12 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 
 	public JobDispatcher_PlatformRetries_Tests()
 	{
+		_cards.Generate(Arg.Any<SocialCardCommand>()).Returns(new ImageData
+		{
+			Content = [1, 2],
+			AltText = "Fallback",
+			ContentType = "image/jpeg"
+		});
 		_jobs.GetDueAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([_job]);
 		_jobs.GetByNameAsync(_job.Name, Arg.Any<CancellationToken>()).Returns(_job);
 		_jobs.TryClaimAsync(_job, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -250,6 +257,28 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 	}
 
 	[Fact]
+	public async Task UsesFallbackOnlyForMissingHeroes_GivenMixedFeed()
+	{
+		var missing = new BlogFeedEntry
+		{
+			EntryIdentity = "missing",
+			Title = "Title",
+			CanonicalUrl = "https://example.org/missing",
+			PublishedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-10)
+		};
+		_feed.ReadEntriesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([Entry("one"), missing]);
+		_downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>())
+			.Returns(new ImageData { Content = [3], AltText = "Hero", ContentType = "image/jpeg" });
+
+		await FeedDispatcher().RunDueJobsAsync();
+
+		_cards.Received(1).Generate(new SocialCardCommand("Title", Attribution: "example.org", Label: "New post"));
+		_cards.ReceivedCalls().Count().ShouldBe(1);
+		await _blue.Received(1).UploadImageAsync(Arg.Is<ImageData>(i => i != null && i.AltText == "Fallback"), Arg.Any<CancellationToken>());
+		await _blue.Received(1).UploadImageAsync(Arg.Is<ImageData>(i => i != null && i.AltText == "Hero"), Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
 	public async Task RetriesReminderOnlyOnFailedPlatform_GivenRateLimit()
 	{
 		var record = new BlogPostPromotionRecord
@@ -268,6 +297,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		await FeedDispatcher(reminders: true).RunDueJobsAsync();
 
 		record.ReminderPostStatus.ShouldBe(PostAttemptStatus.Succeeded);
+		_cards.Received(1).Generate(new SocialCardCommand("Previous", Attribution: "example.org", Label: "In case you missed it"));
 		_history.Select(h => h.Source).Distinct().Single().ShouldBe("rss-reminder");
 		_history[1].Results.Single().Platform.ShouldBe("bluesky");
 		await _mastodon.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
@@ -552,7 +582,7 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 			EnableReminderPosts = reminders,
 			TableStorage = new BlogPromotionTableStorageOptions { ConnectionString = "UseDevelopmentStorage=true" }
 		});
-		return new BlogPromotionOrchestrator(_feed, _promotions, _service, options, NullLogger<BlogPromotionOrchestrator>.Instance, _email);
+		return new BlogPromotionOrchestrator(_feed, _promotions, _service, options, NullLogger<BlogPromotionOrchestrator>.Instance, _email, _cards);
 	}
 
 	private static BlogFeedEntry Entry(string id)

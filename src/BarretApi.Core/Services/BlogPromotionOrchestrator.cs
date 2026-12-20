@@ -12,7 +12,8 @@ public sealed class BlogPromotionOrchestrator(
     SocialPostService socialPostService,
     IOptions<BlogPromotionOptions> blogPromotionOptions,
     ILogger<BlogPromotionOrchestrator> logger,
-    IEmailNotificationService? emailNotificationService = null) : IBlogPromotionOrchestrator
+    IEmailNotificationService? emailNotificationService = null,
+    ISocialCardGenerator? cards = null) : IBlogPromotionOrchestrator
 {
     private readonly IBlogFeedReader _blogFeedReader = blogFeedReader;
     private readonly IBlogPostPromotionRepository _promotionRepository = promotionRepository;
@@ -20,6 +21,7 @@ public sealed class BlogPromotionOrchestrator(
     private readonly BlogPromotionOptions _options = blogPromotionOptions.Value;
     private readonly ILogger<BlogPromotionOrchestrator> _logger = logger;
     private readonly IEmailNotificationService? _emailNotificationService = emailNotificationService;
+    private readonly ISocialCardGenerator? _cards = cards;
 
     public async Task<PromotionRunSummary> RunAsync(
         string? feedUrl = null,
@@ -126,6 +128,7 @@ public sealed class BlogPromotionOrchestrator(
             }
 
             summary.NewPostsAttempted++;
+            var media = RssPostMedia.Create(entry.Title, entry.CanonicalUrl, entry.HeroImageUrl, "New post", _cards, _logger);
             var initialResults = await _socialPostService.PostWithFailuresAsync(
                 new SocialPost
                 {
@@ -134,7 +137,8 @@ public sealed class BlogPromotionOrchestrator(
                     PromotionRunId = runId,
                     Text = BuildInitialPostText(entry, header),
                     Hashtags = entry.Tags,
-                    ImageUrls = BuildImageUrls(entry),
+                    ImageUrls = media.Urls,
+                    Images = media.Images,
                     TargetPlatforms = []
                 },
                 directFailures,
@@ -202,6 +206,9 @@ public sealed class BlogPromotionOrchestrator(
                 }
 
                 summary.ReminderPostsAttempted++;
+                var media = RssPostMedia.Create(trackedRecord.Title, trackedRecord.CanonicalUrl,
+                    feedEntriesByIdentity.GetValueOrDefault(trackedRecord.EntryIdentity)?.HeroImageUrl,
+                    "In case you missed it", _cards, _logger);
                 var reminderResults = await _socialPostService.PostWithFailuresAsync(
                     new SocialPost
                     {
@@ -210,7 +217,8 @@ public sealed class BlogPromotionOrchestrator(
                         PromotionRunId = runId,
                         Text = BuildReminderPostText(trackedRecord, header),
                         Hashtags = ResolveReminderTags(feedEntriesByIdentity, trackedRecord),
-                        ImageUrls = ResolveReminderImageUrls(feedEntriesByIdentity, trackedRecord),
+                        ImageUrls = media.Urls,
+                        Images = media.Images,
                         TargetPlatforms = []
                     },
                     directFailures,
@@ -324,28 +332,6 @@ public sealed class BlogPromotionOrchestrator(
         return string.IsNullOrWhiteSpace(header) ? baseText : $"{header}\n\n{baseText}";
     }
 
-    private static IReadOnlyList<ImageUrl> BuildImageUrls(BlogFeedEntry entry)
-    {
-        if (!Uri.TryCreate(entry.HeroImageUrl, UriKind.Absolute, out var heroUri))
-        {
-            return [];
-        }
-
-        if (heroUri.Scheme is not ("http" or "https"))
-        {
-            return [];
-        }
-
-        return
-        [
-            new ImageUrl
-            {
-                Url = heroUri.ToString(),
-                AltText = "blog post hero image"
-            }
-        ];
-    }
-
     private static IReadOnlyList<string> ResolveReminderTags(
         IReadOnlyDictionary<string, BlogFeedEntry> feedEntriesByIdentity,
         BlogPostPromotionRecord trackedRecord)
@@ -353,18 +339,6 @@ public sealed class BlogPromotionOrchestrator(
         if (feedEntriesByIdentity.TryGetValue(trackedRecord.EntryIdentity, out var entry))
         {
             return entry.Tags;
-        }
-
-        return [];
-    }
-
-    private static IReadOnlyList<ImageUrl> ResolveReminderImageUrls(
-        IReadOnlyDictionary<string, BlogFeedEntry> feedEntriesByIdentity,
-        BlogPostPromotionRecord trackedRecord)
-    {
-        if (feedEntriesByIdentity.TryGetValue(trackedRecord.EntryIdentity, out var entry))
-        {
-            return BuildImageUrls(entry);
         }
 
         return [];

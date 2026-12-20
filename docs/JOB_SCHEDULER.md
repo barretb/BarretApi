@@ -532,6 +532,13 @@ The list is sorted alphabetically, not by registration order.
 
 Every field on every `Arguments` record is optional except `tip-of-day`'s `category`. Omitting all of them (`argumentsJson: null`) is valid for every type except `tip-of-day`, and for `rss-random` falls back to `BlogPromotion:FeedUrl` if `feedUrl` is not supplied (the job fails if neither is set).
 
+Existing `rss-random` jobs automatically exclude articles delivered by an
+archive post within the last 180 days. Override `cooldownDays` in the job
+arguments or set it to zero to disable the filter. When all candidates are
+cooling down, the run succeeds with a skip message. Set `dryRun` to `true`
+to check the selection and image preparation without publishing. To inspect
+the actual thumbnails, use `POST /api/social-posts/rss-random` with `dryRun`.
+
 > **Empty `platforms` does not mean "post nowhere."** Passing `"platforms": []` (or omitting the field) means **use every configured platform** — the same "resolve to all configured platforms when the list is empty" behavior the `/api/social-posts/*` endpoints already use. This is easy to misread as "disable posting," but it is the opposite.
 
 ### The Built-In `purge-job-runs` Job

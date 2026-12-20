@@ -10,6 +10,8 @@ public sealed record PlatformPostResult
 	public string? PostId { get; init; }
 	public string? PostUrl { get; init; }
 	public string? PublishedText { get; init; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public IReadOnlyList<ImagePreview>? ImagePreviews { get; init; }
 	public string? ErrorMessage { get; init; }
 	public string? ErrorCode { get; init; }
 	public Exception? Error { get; init; }

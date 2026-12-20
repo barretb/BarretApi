@@ -189,6 +189,7 @@ builder.Services.AddSingleton<IBlogPromotionOrchestrator, BlogPromotionOrchestra
 builder.Services.AddSingleton<IScheduledSocialPostProcessor, ScheduledSocialPostProcessor>();
 builder.Services.AddSingleton<SocialPostService>();
 builder.Services.AddSingleton<ScheduledPostManagementService>();
+builder.Services.AddSingleton<ArchiveCooldown>();
 builder.Services.AddSingleton<RssRandomPostService>();
 builder.Services.AddSingleton<IRssRandomPostService>(sp => sp.GetRequiredService<RssRandomPostService>());
 builder.Services.AddSingleton<TipOfDayService>();
@@ -230,6 +231,7 @@ builder.Services.AddSingleton<IHtmlTextExtractor>(sp =>
 builder.Services.AddSingleton<IWordCloudGenerator, SkiaWordCloudGenerator>();
 builder.Services.AddSingleton<TextAnalysisService>();
 
+builder.Services.AddSingleton<ISocialCardGenerator, SkiaSocialCardGenerator>();
 builder.Services.AddSingleton<ISignboardGenerator, SkiaSignboardGenerator>();
 builder.Services.AddSingleton<SignboardPostService>();
 

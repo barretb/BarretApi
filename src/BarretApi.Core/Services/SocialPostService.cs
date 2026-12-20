@@ -105,26 +105,76 @@ public sealed class SocialPostService(
 		SocialPost post,
 		CancellationToken cancellationToken = default)
 	{
-		var targetPlatforms = ResolveTargetPlatforms(post.TargetPlatforms);
-		var hashtagResult = _hashtagService.ProcessHashtags(post.Text, post.Hashtags);
-		var textWithHashtags = hashtagResult.FinalText;
-
-		var tasks = targetPlatforms.Select(async client =>
+		var plan = PreparePublication(post);
+		string? downloadError = null;
+		try
 		{
-			var config = await client.GetConfigurationAsync(cancellationToken);
-			var segments = PrepareText(textWithHashtags, post.AutoThread, config.MaxCharacters);
-			return new PlatformPostResult
+			await ResolveImagesAsync(plan, cancellationToken);
+		}
+		catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+		{
+			_logger.LogWarning(ex, "Could not download an image for preview");
+			var index = plan.Images.Count - post.Images.Count;
+			var limit = post.ImageUrls[index].MaxDownloadBytes;
+			downloadError = $"Could not download image {index + 1}. Check the URL, format and {limit} byte download limit.";
+		}
+
+		var previews = await Task.WhenAll(plan.Targets.Select(t => PreviewTargetAsync(plan, t.Client, downloadError, cancellationToken)));
+		var unavailable = post.TargetPlatforms.Except(_clients.Keys, StringComparer.OrdinalIgnoreCase);
+		return [.. previews, .. unavailable.Select(name => new PlatformPostResult
+		{
+			Platform = name, Success = false, ErrorCode = "PLATFORM_NOT_CONFIGURED",
+			ErrorMessage = "This platform is not configured."
+		})];
+	}
+
+	private async Task<PlatformPostResult> PreviewTargetAsync(Publication plan, ISocialPlatformClient client,
+		string? downloadError, CancellationToken ct)
+	{
+		var result = new PlatformPostResult { Platform = client.PlatformName, Success = false };
+		try
+		{
+			var config = await client.GetConfigurationAsync(ct);
+			var segments = PrepareText(plan.Text, plan.Post.AutoThread, config.MaxCharacters);
+			result = result with
 			{
-				Platform = client.PlatformName,
-				Success = true,
 				PublishedText = segments[0],
 				ThreadResults = segments.Count > 1
 					? segments.Select(text => new PlatformPostResult { Platform = client.PlatformName, Success = true, PublishedText = text }).ToList()
 					: null
 			};
-		});
+			if (downloadError is not null)
+			{
+				return result with { ErrorCode = "IMAGE_DOWNLOAD_FAILED", ErrorMessage = downloadError };
+			}
+			if (plan.Images.Count > config.MaxImages)
+			{
+				return result with { ErrorCode = "VALIDATION_FAILED", ErrorMessage = $"This platform accepts up to {config.MaxImages} images." };
+			}
+			if (plan.Images.Any(i => i.AltText.Length > config.MaxAltTextLength))
+			{
+				return result with { ErrorCode = "VALIDATION_FAILED", ErrorMessage = $"Alt text exceeds {config.MaxAltTextLength} characters." };
+			}
+			var previews = plan.Images.Select(image => PreviewImage(image, config)).ToArray();
+			return result with { Success = true, ImagePreviews = previews };
+		}
+		catch (Exception ex) when (!ct.IsCancellationRequested)
+		{
+			_logger.LogWarning(ex, "Could not preview post for {Platform}", client.PlatformName);
+			return result.PublishedText is null
+				? result with { ErrorCode = "CONFIGURATION_FAILED", ErrorMessage = "Could not prepare the platform preview." }
+				: result with { ErrorCode = "IMAGE_PREPARATION_FAILED", ErrorMessage = "An image could not be decoded or resized to the platform limits." };
+		}
+	}
 
-		return await Task.WhenAll(tasks);
+	private ImagePreview PreviewImage(ImageData image, PlatformConfiguration config)
+	{
+		var prepared = PrepareImageForPlatform(image, config);
+		var (width, height) = _imageResizer.GetDimensions(prepared.Content);
+		var thumbnail = _imageResizer.ResizeToFit(prepared.Content, 128 * 1024, 230_400);
+		return new ImagePreview(image.AltText, image.ContentType, image.Content.Length, prepared.ContentType,
+			prepared.Content.Length, width, height, !ReferenceEquals(image, prepared), config.MaxImageSizeBytes,
+			config.MaxImagePixels, thumbnail);
 	}
 
 	public async Task<IReadOnlyList<ThreadPostingResult>> PostThreadAsync(
@@ -373,17 +423,22 @@ public sealed class SocialPostService(
 		return new Publication(post, text, targets, [.. post.Images]);
 	}
 
+	private async Task ResolveImagesAsync(Publication plan, CancellationToken ct)
+	{
+		// Reuse downloaded bytes across platform attempts.
+		var downloaded = plan.Images.Count - plan.Post.Images.Count;
+		foreach (var url in plan.Post.ImageUrls.Skip(downloaded))
+		{
+			plan.Images.Add(await _imageDownloadService.DownloadAsync(url, ct));
+		}
+	}
+
 	private async Task<IReadOnlyList<PlatformPostResult>> PublishBatchAsync(
 		Publication plan, IReadOnlyList<DeliveryTarget> pending, CancellationToken ct)
 	{
 		try
 		{
-			// Keep the exact bytes already fetched, even if a later download fails.
-			var downloaded = plan.Images.Count - plan.Post.Images.Count;
-			foreach (var url in plan.Post.ImageUrls.Skip(downloaded))
-			{
-				plan.Images.Add(await _imageDownloadService.DownloadAsync(url, ct));
-			}
+			await ResolveImagesAsync(plan, ct);
 		}
 		catch (Exception ex)
 		{

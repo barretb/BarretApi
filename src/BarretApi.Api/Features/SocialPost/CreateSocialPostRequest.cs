@@ -1,4 +1,4 @@
-namespace BarretApi.Api.Features.SocialPost;
+﻿namespace BarretApi.Api.Features.SocialPost;
 
 public sealed class CreateSocialPostRequest
 {
@@ -7,6 +7,7 @@ public sealed class CreateSocialPostRequest
     public List<string>? Hashtags { get; init; }
     public List<string>? Platforms { get; init; }
     public List<ImageAttachmentRequest>? Images { get; init; }
+    public SocialCardRequest? Card { get; init; }
     public bool DryRun { get; init; }
     public bool AutoThread { get; init; }
 }

@@ -120,12 +120,13 @@ Creates a cross-platform social post. Images are supplied as URL references and 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `text` | `string` | Yes (if no images) | Post body text (max 10,000 chars). |
+| `text` | `string` | If no image or card text | Up to 10,000 characters. |
 | `hashtags` | `string[]` | No | Hashtags to append (no spaces, max 100 chars each). |
 | `platforms` | `string[]` | No | Target platforms: `bluesky`, `mastodon`, `linkedin`. |
 | `scheduledFor` | `string` (ISO 8601) | No | Future UTC datetime for deferred posting. When set, request is queued and not published immediately. |
 | `autoThread` | `boolean` | No | When `true`, text exceeding the platform character limit is automatically split into a reply-chain thread. Defaults to `false`. |
-| `dryRun` | `boolean` | No | Preview prepared text without publishing or scheduling. With `autoThread`, returns the same text segments used by publishing. Defaults to `false`. |
+| `dryRun` | `boolean` | No | Preview text and images. Default `false`. |
+| `card` | `object` | No | Generate a social or quote card. |
 | `images` | `object[]` | No | Up to 4 image references. |
 | `images[].url` | `string` | Yes | Absolute URL of the image. |
 | `images[].altText` | `string` | Yes | Alt text for the image (max 1,500 chars). |
@@ -197,11 +198,28 @@ Without `autoThread`, text over a platform's limit (Bluesky 300, Mastodon instan
 
 #### Preview Without Publishing
 
-Set `dryRun: true` on the JSON endpoint to preview shortened text or thread segments. This takes precedence over `scheduledFor`. The response has `dryRun: true`, `postedAt: null`, and `scheduled: false`. Thread previews include `threadedPosts` with prepared text but no published IDs or URLs. Preview retrieves platform limits; it does not download, upload, or validate image bytes.
+Set `dryRun` to `true` on the JSON or multipart endpoint. A preview takes
+precedence over `scheduledFor`. It downloads remote images once, checks
+platform limits and prepares the same text, thread segments and image bytes
+used for posting. It skips uploads, publishing, scheduling and posting history.
+Remote URLs still receive a request, with a 1 MiB download limit per image.
+
+The response has `dryRun: true`, `postedAt: null` and `scheduled: false`.
+Check each platform's `success`, `errorCode` and `error` even on HTTP 200.
+Thread previews include `threadedPosts`. Each successful result includes an
+`imagePreviews` array with these fields for each attachment.
+
+- `altText`, `originalContentType` and `originalBytes` describe the input.
+- `contentType`, `preparedBytes`, `width`, `height` and `convertedOrResized`
+  describe the image prepared for that platform.
+- `maxBytes` and `maxPixels` give platform limits. The pixel cap can be null.
+- `thumbnailJpeg` is a base64 JPEG. Decode it or prepend
+  `data:image/jpeg;base64,` to display it.
 
 ```json
 {
   "text": "Your announcement text...",
+  "card": { "kind": "social" },
   "platforms": ["bluesky", "mastodon"],
   "autoThread": true,
   "dryRun": true
@@ -376,6 +394,43 @@ Images are attached only to the **first segment** of a thread. If any segment fa
 
 ---
 
+### POST /api/social-posts/cards — Render a social or quote card
+
+Send JSON with the usual `X-Api-Key` to receive a 1200 × 630 JPEG with
+`Content-Type: image/jpeg`. This endpoint only renders an image.
+
+```json
+{
+  "kind": "quote",
+  "text": "Give each step a name that tells you what it does.",
+  "attribution": "Power Automate Tip of the Day"
+}
+```
+
+Use `social` (default) for a headline or `quote` for a quotation.
+Supply up to 320 characters of text and an optional single-line attribution
+of up to 72 characters. Invalid input returns HTTP 400.
+
+To attach the image to an immediate or scheduled JSON post, put the same
+object in `card` on `POST /api/social-posts`. Omit `card.text` to use the
+caption, or omit the caption to use the generated alt text. A caption longer
+than 320 characters needs a shorter `card.text`. Combining `images` and
+`card` returns HTTP 400. Preview a quote with a separate caption like this.
+
+```json
+{
+  "text": "A small improvement for your next flow",
+  "card": {
+    "kind": "quote",
+    "text": "Give each step a name that tells you what it does.",
+    "attribution": "Power Automate Tip of the Day"
+  },
+  "dryRun": true
+}
+```
+
+---
+
 ### POST /api/social-posts/upload — Create Social Post (Multipart Upload)
 
 Creates a cross-platform social post with images uploaded as files via `multipart/form-data`. Alt texts are paired with images in order.
@@ -394,6 +449,8 @@ Creates a cross-platform social post with images uploaded as files via `multipar
 | `platforms` | `string[]` | No | Target platforms: `bluesky`, `mastodon`, `linkedin`. |
 | `scheduledFor` | `string` (ISO 8601) | No | Future UTC datetime for deferred posting. |
 | `images` | `file[]` | No | Up to 4 image files (JPEG, PNG, GIF, WebP; max 1 MB each). |
+| `dryRun` | `boolean` | No | Preview the files and text. |
+| `autoThread` | `boolean` | No | Split long text into a thread. |
 | `altTexts` | `string[]` | Yes (if images) | One alt text per image, matched by position (max 1,500 chars each). |
 
 #### Example — Upload with Images
@@ -865,6 +922,11 @@ Returned when at least one due post was attempted and no attempts succeeded.
 
 ### POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion
 
+New posts, reminders and random archive posts use the RSS hero image when
+the feed supplies an HTTP or HTTPS image URL. Without one, the API generates
+a social card from the article title and domain. An existing URL that fails
+to download follows the usual failure and retry path.
+
 Reads the configured RSS feed, posts newly published entries first, then posts any eligible reminder entries. Tracks which entries have been posted using Azure Table Storage to avoid duplicates. Initial posts contain the entry title and URL. Reminder posts are prefixed with *"In case you missed it earlier..."* followed by a blank line before the entry title and URL.
 
 Supports both **standard Atom 2.0 / RSS 2.0 feeds** and the **custom blog feed format**. All entries are eligible regardless of whether they have tags — the same standard feed fallbacks described in the [rss-random endpoint](#post-apisocial-postsrss-random--post-random-rss-entry) apply here (summary, hero image, and tag extraction from standard feed elements).
@@ -976,7 +1038,29 @@ Content-Type: application/json
 
 ### POST /api/social-posts/rss-random — Post Random RSS Entry
 
-Fetches an RSS feed, applies optional filters (tag exclusion, recency, platform targeting), randomly selects one eligible entry, and posts it to the targeted social platforms. The post text is prefixed with *"From the archives…"* and includes the entry title, URL, qualifying hashtags, and hero image if available. This endpoint is **stateless** — it does not track previously posted entries.
+Selects one eligible article after applying tag, age and cooldown filters.
+The post includes the archive heading, title, URL, hashtags and either the
+hero image or a generated social card.
+
+The API and scheduled `rss-random` jobs use a **180-day cooldown** by default.
+A recorded archive delivery on any platform excludes the article across all
+platforms. This includes partial successes and successful retries. Failed
+attempts without a publication receipt and dry runs leave the article eligible.
+Matching uses the article URL from posting history and, for new records,
+the feed and entry identity. The cooldown depends on retained posting history.
+
+Set `cooldownDays` between 0 and 36500 in a request or job's arguments.
+Zero disables the filter. If every eligible entry is cooling down, the API
+returns HTTP 422 and the scheduler records a successful skip. Use the following
+request to preview a selection. A later live run makes a fresh random choice.
+
+```json
+{
+  "feedUrl": "https://barretblake.dev/posts/index.xml",
+  "cooldownDays": 180,
+  "dryRun": true
+}
+```
 
 Supports both **standard Atom 2.0 / RSS 2.0 feeds** and the **custom blog feed format** with `https://barretblake.dev/ns/` namespace extensions. When custom extensions are absent, the endpoint falls back to standard feed elements:
 
@@ -997,6 +1081,8 @@ Supports both **standard Atom 2.0 / RSS 2.0 feeds** and the **custom blog feed f
 | `platforms` | `string[]` | No | All configured | Target platforms: `bluesky`, `mastodon`, `linkedin`. |
 | `excludeTags` | `string[]` | No | `[]` | Tags to exclude (case-insensitive match against entry tags). |
 | `maxAgeDays` | `int` | No | No limit | Only include entries published within this many days. Must be > 0. |
+| `cooldownDays` | `int` | No | 180 | Days between archive reposts. |
+| `dryRun` | `boolean` | No | false | Preview selection and images. |
 | `header` | `string` | No | — | Optional header text prepended between the leader line and the entry title. |
 
 #### Example — Minimal Request

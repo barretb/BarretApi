@@ -1,4 +1,4 @@
-using FastEndpoints;
+﻿using FastEndpoints;
 using FluentValidation;
 
 namespace BarretApi.Api.Features.SocialPost;
@@ -9,8 +9,18 @@ public sealed class CreateSocialPostValidator : Validator<CreateSocialPostReques
     {
         RuleFor(x => x.Text)
             .NotEmpty()
-            .When(x => x.Images is null || x.Images.Count == 0)
+            .When(x => x.Images is not { Count: > 0 } && string.IsNullOrWhiteSpace(x.Card?.Text))
             .WithMessage("Text is required when no images are provided.");
+
+        When(x => x.Card is not null, () =>
+        {
+            RuleFor(x => x.Images).Must(images => images is not { Count: > 0 })
+                .WithMessage("Choose either a generated card or image attachments.");
+            RuleFor(x => x.Card!).SetValidator(new SocialCardRules());
+            RuleFor(x => x.Text).NotEmpty().MaximumLength(Core.Models.SocialCardCommand.TextLimit)
+                .When(x => string.IsNullOrWhiteSpace(x.Card?.Text))
+                .WithMessage("Supply a shorter card.text for long captions.");
+        });
 
         RuleFor(x => x.Text)
             .MaximumLength(10_000)

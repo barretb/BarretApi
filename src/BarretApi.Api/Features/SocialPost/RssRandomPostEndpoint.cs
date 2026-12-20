@@ -1,4 +1,4 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 using BarretApi.Core.Services;
 using FastEndpoints;
 using Microsoft.Extensions.Logging;
@@ -17,7 +17,7 @@ public sealed class RssRandomPostEndpoint(
         Summary(s =>
         {
             s.Summary = "Post a random RSS feed entry";
-            s.Description = "Fetches an RSS feed, applies optional filters (tags, recency, platforms), randomly selects one entry, and posts it to the targeted social platforms.";
+            s.Description = "Select an archive entry using tags, recency and a 180-day default repost cooldown. Set dryRun to preview it without publishing.";
             s.ExampleRequest = new RssRandomPostRequest
             {
                 FeedUrl = "https://example.com/feed.xml",
@@ -59,8 +59,8 @@ public sealed class RssRandomPostEndpoint(
             return;
         }
 
-        var response = BuildResponse(result);
-        var statusCode = DetermineStatusCode(result.PlatformResults);
+        var response = BuildResponse(result, req.DryRun);
+        var statusCode = req.DryRun ? 200 : DetermineStatusCode(result.PlatformResults);
         logger.LogInformation("RSS random post completed with status {StatusCode} for feed {FeedUrl}", statusCode, req.FeedUrl);
 
         await Send.ResponseAsync(response, statusCode, ct);
@@ -74,27 +74,21 @@ public sealed class RssRandomPostEndpoint(
             Platforms = req.Platforms ?? [],
             ExcludeTags = req.ExcludeTags ?? [],
             MaxAgeDays = req.MaxAgeDays,
+            CooldownDays = req.CooldownDays,
+            DryRun = req.DryRun,
             Header = req.Header
         };
     }
 
-    private static RssRandomPostResponse BuildResponse(RssRandomPostResult result)
+    private static RssRandomPostResponse BuildResponse(RssRandomPostResult result, bool dryRun)
     {
         return new RssRandomPostResponse
         {
             SelectedTitle = result.SelectedEntry.Title,
             SelectedUrl = result.SelectedEntry.CanonicalUrl,
-            Results = result.PlatformResults.Select(r => new PlatformResult
-            {
-                Platform = r.Platform,
-                Success = r.Success,
-                PostId = r.PostId,
-                PostUrl = r.PostUrl,
-                ShortenedText = r.PublishedText,
-                Error = r.Success ? null : r.ErrorMessage,
-                ErrorCode = r.Success ? null : r.ErrorCode
-            }).ToList(),
-            PostedAt = DateTimeOffset.UtcNow
+            Results = CreateSocialPostEndpoint.BuildImmediateResponse(result.PlatformResults, dryRun).Results,
+            DryRun = dryRun,
+            PostedAt = dryRun ? null : DateTimeOffset.UtcNow
         };
     }
 

@@ -1,4 +1,4 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using Microsoft.Extensions.Logging;
 
@@ -8,18 +8,25 @@ public sealed class RssRandomPostService(
     IBlogFeedReader blogFeedReader,
     SocialPostService socialPostService,
     ILogger<RssRandomPostService> logger,
-    IEmailNotificationService? emailNotificationService = null)
+    ArchiveCooldown cooldown,
+    TimeProvider clock,
+    ISocialCardGenerator? cards = null)
     : IRssRandomPostService
 {
     private readonly IBlogFeedReader _blogFeedReader = blogFeedReader;
     private readonly SocialPostService _socialPostService = socialPostService;
     private readonly ILogger<RssRandomPostService> _logger = logger;
-    private readonly IEmailNotificationService? _emailNotificationService = emailNotificationService;
+    private readonly ArchiveCooldown _cooldown = cooldown;
+    private readonly TimeProvider _clock = clock;
+    private readonly ISocialCardGenerator? _cards = cards;
+    private readonly SemaphoreSlim _selectionLock = new(1, 1);
 
     public async Task<RssRandomPostResult> SelectAndPostAsync(
         RssRandomPostQuery query,
         CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(query.CooldownDays);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.CooldownDays, RssRandomPostQuery.MaximumCooldownDays);
         _logger.LogInformation("Fetching RSS feed from {FeedUrl}", query.FeedUrl);
         var entries = await _blogFeedReader.ReadEntriesAsync(query.FeedUrl, cancellationToken);
         var eligible = entries.ToList();
@@ -40,7 +47,7 @@ public sealed class RssRandomPostService(
         if (query.MaxAgeDays.HasValue)
         {
             var beforeCount = eligible.Count;
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-query.MaxAgeDays.Value);
+            var cutoff = _clock.GetUtcNow().AddDays(-query.MaxAgeDays.Value);
             eligible = eligible
                 .Where(e => e.PublishedAtUtc >= cutoff)
                 .ToList();
@@ -57,6 +64,29 @@ public sealed class RssRandomPostService(
             throw new InvalidOperationException("Feed returned no eligible entries.");
         }
 
+        // The singleton serves both scheduled runs and direct requests. Wait for the
+        // previous result to land in history before making the next selection.
+        await _selectionLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (query.CooldownDays > 0)
+            {
+                await _cooldown.ExcludeRecentAsync(eligible, query.FeedUrl, _clock.GetUtcNow().AddDays(-query.CooldownDays), cancellationToken);
+            }
+            return await SelectAsync(eligible, query, cancellationToken);
+        }
+        finally
+        {
+            _selectionLock.Release();
+        }
+    }
+
+    private async Task<RssRandomPostResult> SelectAsync(List<BlogFeedEntry> eligible, RssRandomPostQuery query, CancellationToken cancellationToken)
+    {
+        if (eligible.Count == 0)
+        {
+            throw new ArchiveCooldownException();
+        }
         var selectedIndex = Random.Shared.Next(eligible.Count);
         var selectedEntry = eligible[selectedIndex];
         _logger.LogInformation(
@@ -66,12 +96,15 @@ public sealed class RssRandomPostService(
             eligible.Count);
 
         var socialPost = BuildSocialPost(selectedEntry, query);
-        var platformResults = await _socialPostService.PostAsync(socialPost, cancellationToken);
+        var platformResults = query.DryRun
+            ? await _socialPostService.PreviewAsync(socialPost, cancellationToken)
+            : await _socialPostService.PostAsync(socialPost, cancellationToken);
 
         var successCount = platformResults.Count(r => r.Success);
         var failCount = platformResults.Count(r => !r.Success);
         _logger.LogInformation(
-            "Posting complete: {SuccessCount} succeeded, {FailCount} failed",
+            "Archive {Operation} complete: {SuccessCount} succeeded, {FailCount} failed",
+            query.DryRun ? "preview" : "post",
             successCount,
             failCount);
 
@@ -82,7 +115,7 @@ public sealed class RssRandomPostService(
         };
     }
 
-    private static SocialPost BuildSocialPost(BlogFeedEntry entry, RssRandomPostQuery query)
+    private SocialPost BuildSocialPost(BlogFeedEntry entry, RssRandomPostQuery query)
     {
         var hashtags = query.ExcludeTags.Count > 0
             ? entry.Tags
@@ -92,35 +125,16 @@ public sealed class RssRandomPostService(
 
         var header = string.IsNullOrWhiteSpace(query.Header) ? "" : $"{query.Header}\n";
 
+        var media = RssPostMedia.Create(entry.Title, entry.CanonicalUrl, entry.HeroImageUrl, "From the archives", _cards, _logger);
         return new SocialPost
         {
             Source = "rss-random",
+            EntryIdentity = ArchiveCooldown.Identity(query.FeedUrl, entry),
             Text = $"From the archives...\n\n{header}{entry.Title}\n{entry.CanonicalUrl}",
             Hashtags = hashtags,
-            ImageUrls = BuildImageUrls(entry),
+            ImageUrls = media.Urls,
+            Images = media.Images,
             TargetPlatforms = query.Platforms
         };
-    }
-
-    private static IReadOnlyList<ImageUrl> BuildImageUrls(BlogFeedEntry entry)
-    {
-        if (!Uri.TryCreate(entry.HeroImageUrl, UriKind.Absolute, out var heroUri))
-        {
-            return [];
-        }
-
-        if (heroUri.Scheme is not ("http" or "https"))
-        {
-            return [];
-        }
-
-        return
-        [
-            new ImageUrl
-            {
-                Url = heroUri.ToString(),
-                AltText = "blog post hero image"
-            }
-        ];
     }
 }

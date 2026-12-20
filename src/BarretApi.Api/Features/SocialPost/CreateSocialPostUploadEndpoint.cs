@@ -1,4 +1,4 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 using BarretApi.Core.Services;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
@@ -14,6 +14,8 @@ public sealed class CreateSocialPostUploadRequest
     public List<string>? Platforms { get; set; }
     public List<IFormFile>? Images { get; set; }
     public List<string>? AltTexts { get; set; }
+    public bool DryRun { get; set; }
+    public bool AutoThread { get; set; }
 }
 
 public sealed class CreateSocialPostUploadEndpoint(SocialPostService postService)
@@ -138,6 +140,12 @@ public sealed class CreateSocialPostUploadEndpoint(SocialPostService postService
         }
 
         var socialPost = MapToSocialPost(req, images);
+        if (req.DryRun)
+        {
+            var preview = await _postService.PreviewAsync(socialPost, ct);
+            await Send.ResponseAsync(CreateSocialPostEndpoint.BuildImmediateResponse(preview, dryRun: true), 200, ct);
+            return;
+        }
         if (socialPost.ScheduledForUtc.HasValue)
         {
             var scheduledPostId = await _postService.ScheduleAsync(socialPost, ct);
@@ -149,7 +157,7 @@ public sealed class CreateSocialPostUploadEndpoint(SocialPostService postService
         }
 
         var results = await _postService.PostAsync(socialPost, ct);
-        var response = BuildImmediateResponse(results);
+        var response = CreateSocialPostEndpoint.BuildImmediateResponse(results);
         var statusCode = DetermineStatusCode(results);
 
         await Send.ResponseAsync(response, statusCode, ct);
@@ -235,30 +243,12 @@ public sealed class CreateSocialPostUploadEndpoint(SocialPostService postService
         return new SocialPostModel
         {
             Source = "upload",
+            AutoThread = req.AutoThread,
             Text = req.Text ?? string.Empty,
             ScheduledForUtc = req.ScheduledFor?.ToUniversalTime(),
             TargetPlatforms = req.Platforms ?? [],
             Hashtags = req.Hashtags ?? [],
             Images = images
-        };
-    }
-
-    private static CreateSocialPostResponse BuildImmediateResponse(IReadOnlyList<PlatformPostResult> results)
-    {
-        return new CreateSocialPostResponse
-        {
-            Results = results.Select(r => new PlatformResult
-            {
-                Platform = r.Platform,
-                Success = r.Success,
-                PostId = r.PostId,
-                PostUrl = r.PostUrl,
-                ShortenedText = r.PublishedText,
-                Error = r.Success ? null : r.ErrorMessage,
-                ErrorCode = r.Success ? null : r.ErrorCode
-            }).ToList(),
-            PostedAt = DateTimeOffset.UtcNow,
-            Scheduled = false
         };
     }
 

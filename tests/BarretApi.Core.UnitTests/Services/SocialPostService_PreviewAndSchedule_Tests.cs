@@ -48,6 +48,45 @@ public sealed class SocialPostService_PreviewAndSchedule_Tests
 	}
 
 	[Fact]
+	public async Task DownloadsOnceAndChecksEachPlatform_GivenDifferentImageLimits()
+	{
+		var blue = Client();
+		var mastodon = Substitute.For<ISocialPlatformClient>();
+		mastodon.PlatformName.Returns("mastodon");
+		mastodon.GetConfigurationAsync(Arg.Any<CancellationToken>()).Returns(new PlatformConfiguration
+		{
+			Name = "mastodon",
+			MaxCharacters = 500,
+			MaxAltTextLength = 5
+		});
+		var downloads = Substitute.For<IImageDownloadService>();
+		var image = new ImageData { Content = [1, 2, 3], AltText = "A landscape", ContentType = "image/png" };
+		downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>()).Returns(image);
+		var resizer = Substitute.For<IImageResizer>();
+		resizer.ResizeToFit(Arg.Any<byte[]>(), Arg.Any<long>(), Arg.Any<long?>()).Returns(new byte[] { 4, 5 });
+		var service = new SocialPostService([blue, mastodon], new TextShorteningService(), new TextSplitterService(),
+			downloads, resizer, new HashtagService(), NullLogger<SocialPostService>.Instance);
+
+		var preview = await service.PreviewAsync(new SocialPost
+		{
+			Text = "Hello",
+			TargetPlatforms = ["bluesky", "mastodon", "linkedin"],
+			ImageUrls = [new ImageUrl { Url = "https://example.org/image.png", AltText = image.AltText }]
+		});
+
+		await downloads.ReceivedWithAnyArgs(1).DownloadAsync(default!, default);
+		var prepared = preview.Single(p => p.Platform == "bluesky").ImagePreviews.ShouldNotBeNull().Single();
+		prepared.OriginalContentType.ShouldBe("image/png");
+		prepared.ContentType.ShouldBe("image/jpeg");
+		prepared.OriginalBytes.ShouldBe(3);
+		prepared.PreparedBytes.ShouldBe(2);
+		preview.Single(p => p.Platform == "mastodon").ErrorCode.ShouldBe("VALIDATION_FAILED");
+		preview.Single(p => p.Platform == "linkedin").ErrorCode.ShouldBe("PLATFORM_NOT_CONFIGURED");
+		await blue.DidNotReceiveWithAnyArgs().UploadImageAsync(default!, default);
+		await mastodon.DidNotReceiveWithAnyArgs().UploadImageAsync(default!, default);
+	}
+
+	[Fact]
 	public async Task PreservesThreadingAndFreezesTargets_GivenScheduledPost()
 	{
 		var repository = Substitute.For<IScheduledSocialPostRepository>();

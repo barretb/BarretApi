@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -25,7 +25,9 @@ public sealed class RssRandomJobHandler(
         string[]? Platforms,
         string[]? ExcludeTags,
         int? MaxAgeDays,
-        string? Header);
+        string? Header,
+        int? CooldownDays = null,
+        bool DryRun = false);
 
     public string JobType => "rss-random";
 
@@ -45,16 +47,37 @@ public sealed class RssRandomJobHandler(
                 "No feedUrl was supplied in the job arguments and BlogPromotion:FeedUrl is not configured.");
         }
 
+        if (arguments?.CooldownDays is < 0 or > RssRandomPostQuery.MaximumCooldownDays)
+        {
+            return JobExecutionResult.Fail("Invalid archive cooldownDays.");
+        }
+
         var query = new RssRandomPostQuery
         {
             FeedUrl = feedUrl,
             Platforms = arguments?.Platforms ?? [],
             ExcludeTags = arguments?.ExcludeTags ?? [],
             MaxAgeDays = arguments?.MaxAgeDays,
+            CooldownDays = arguments?.CooldownDays ?? RssRandomPostQuery.DefaultCooldownDays,
+            DryRun = arguments?.DryRun ?? false,
             Header = arguments?.Header
         };
 
-        var result = await _rssRandomPostService.SelectAndPostAsync(query, cancellationToken);
+        RssRandomPostResult result;
+        try
+        {
+            result = await _rssRandomPostService.SelectAndPostAsync(query, cancellationToken);
+        }
+        catch (ArchiveCooldownException)
+        {
+            return JobExecutionResult.Ok("Skipped because all eligible archive entries are cooling down.");
+        }
+        if (query.DryRun)
+        {
+            return result.PlatformResults.Count > 0 && result.PlatformResults.All(p => p.Success)
+                ? JobExecutionResult.Ok($"Previewed {result.SelectedEntry.Title}. Nothing was posted.")
+                : JobExecutionResult.Fail("Archive preview failed. Nothing was posted.");
+        }
 
         _logger.LogInformation(
             "Random RSS post selected {Title} for job {JobName}.",

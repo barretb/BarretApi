@@ -5,6 +5,8 @@
 /// </summary>
 public interface IImageResizer
 {
+	(int Width, int Height) GetDimensions(byte[] imageBytes);
+
 	/// <summary>
 	/// Resizes an image to fit the platform's byte and optional total pixel limits.
 	/// Returns the original JPEG bytes when both limits are met.
