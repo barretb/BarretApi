@@ -274,7 +274,7 @@ public sealed class SocialPostService(
 				Success = false,
 				ErrorMessage = ex.Message,
 				PreparedThread = preparedThread.Count == thread.Segments.Count ? preparedThread : null,
-				ErrorCode = "UNKNOWN_ERROR"
+				ErrorCode = ex is PlatformAuthenticationException ? "AUTH_FAILED" : "UNKNOWN_ERROR"
 			};
 		}
 	}
@@ -559,7 +559,7 @@ public sealed class SocialPostService(
 					Platform = client.PlatformName,
 					Success = false,
 					ErrorMessage = $"Image upload failed: {ex.Message}",
-					ErrorCode = "IMAGE_UPLOAD_FAILED",
+					ErrorCode = ex is PlatformAuthenticationException ? "AUTH_FAILED" : "IMAGE_UPLOAD_FAILED",
 					Error = ex
 				};
 			}
@@ -631,7 +631,7 @@ public sealed class SocialPostService(
 				Platform = client.PlatformName,
 				Success = false,
 				ErrorMessage = $"Image upload failed: {ex.Message}",
-				ErrorCode = "IMAGE_UPLOAD_FAILED",
+				ErrorCode = ex is PlatformAuthenticationException ? "AUTH_FAILED" : "IMAGE_UPLOAD_FAILED",
 				Error = ex
 			};
 		}

@@ -1,8 +1,8 @@
-﻿using System.Net.Http.Json;
-using BarretApi.Core.Configuration;
+﻿using System.Net.Http.Headers;
 using BarretApi.Api.Auth;
-using BarretApi.Core.Interfaces;
+using BarretApi.Core.Configuration;
 using BarretApi.Core.Models;
+using BarretApi.Infrastructure.LinkedIn;
 using BarretApi.Infrastructure.LinkedIn.Models;
 using FastEndpoints;
 using Microsoft.Extensions.Options;
@@ -33,13 +33,15 @@ public sealed class LinkedInAuthCallbackResponse
 public sealed class LinkedInAuthCallbackEndpoint(
 	IHttpClientFactory httpClientFactory,
 	IOptions<LinkedInOptions> options,
-	ILinkedInTokenStore tokenStore,
+	LinkedInTokenProvider tokenProvider,
 	ILogger<LinkedInAuthCallbackEndpoint> logger,
 	OAuthStateService stateService)
 	: Endpoint<LinkedInAuthCallbackRequest, LinkedInAuthCallbackResponse>
 {
+	private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
 	private readonly LinkedInOptions _options = options.Value;
-
+	private readonly LinkedInTokenProvider _tokenProvider = tokenProvider;
+	private readonly ILogger<LinkedInAuthCallbackEndpoint> _logger = logger;
 	private readonly OAuthStateService _stateService = stateService;
 
 	public override void Configure()
@@ -55,80 +57,109 @@ public sealed class LinkedInAuthCallbackEndpoint(
 
 	public override async Task HandleAsync(LinkedInAuthCallbackRequest req, CancellationToken ct)
 	{
-		if (!_stateService.TryConsume(HttpContext, "linkedin", req.State))
+		HttpContext.Response.Headers.CacheControl = "no-store";
+		HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
+		// Only server-side state can select the API-key-initiated setup flow.
+		var reconnect = _stateService.TryConsume(HttpContext, LinkedInOAuth.Reconnect, req.State);
+		if (!reconnect && !_stateService.TryConsume(HttpContext, "linkedin", req.State))
 		{
-			HttpContext.Response.StatusCode = 400;
-			await HttpContext.Response.WriteAsJsonAsync(new { message = "Invalid or expired OAuth state. Restart authorization." }, ct);
+			var browser = HttpContext.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
+			await RespondAsync(browser, 400, "Sign-in expired", "Invalid or expired OAuth state. Restart authorization.", ct);
 			return;
 		}
 
-		if (!string.IsNullOrWhiteSpace(req.Error))
+		if (!string.IsNullOrWhiteSpace(req.Error) || string.IsNullOrWhiteSpace(req.Code))
 		{
-			logger.LogWarning("LinkedIn OAuth denied: {Error} - {Description}", req.Error, req.ErrorDescription);
-			await Send.ResponseAsync(new LinkedInAuthCallbackResponse
-			{
-				Success = false,
-				Message = $"LinkedIn authorization denied: {req.ErrorDescription ?? req.Error}"
-			}, 400, ct);
+			var message = reconnect ? "Sign-in was cancelled or incomplete. Your stored credentials haven’t changed."
+				: !string.IsNullOrWhiteSpace(req.Error) ? $"LinkedIn authorization denied: {req.ErrorDescription ?? req.Error}"
+				: "No authorization code received from LinkedIn.";
+			await RespondAsync(reconnect, 400, "Authorization incomplete", message, ct);
 			return;
 		}
 
-		if (string.IsNullOrWhiteSpace(req.Code))
-		{
-			await Send.ResponseAsync(new LinkedInAuthCallbackResponse
-			{
-				Success = false,
-				Message = "No authorization code received from LinkedIn."
-			}, 400, ct);
-			return;
-		}
+		await AuthorizeAsync(req.Code, reconnect, ct);
+	}
 
+	private async Task AuthorizeAsync(string code, bool reconnect, CancellationToken ct)
+	{
 		try
 		{
-			var redirectUri = BuildRedirectUri();
-			var tokenResponse = await ExchangeCodeAsync(req.Code, redirectUri, ct);
-
-			if (string.IsNullOrWhiteSpace(tokenResponse.AccessToken))
+			var tokens = await ExchangeCodeAsync(code, LinkedInOAuth.CallbackUrl(HttpContext.Request), ct);
+			if (string.IsNullOrWhiteSpace(tokens.AccessToken))
 			{
-				await Send.ResponseAsync(new LinkedInAuthCallbackResponse
-				{
-					Success = false,
-					Message = "LinkedIn token exchange did not return an access token."
-				}, 502, ct);
+				throw new InvalidOperationException("LinkedIn token exchange did not return an access token.");
+			}
+
+			if (reconnect && !await IsConfiguredAuthorAsync(tokens.AccessToken, ct))
+			{
+				await RespondAsync(true, 403, "Account didn’t match",
+					"Sign in with the LinkedIn account configured for posting. Your stored credentials haven’t changed.", ct);
 				return;
 			}
 
-			var expiresIn = tokenResponse.ExpiresIn > 0 ? tokenResponse.ExpiresIn : 3600;
-
-			var record = new LinkedInTokenRecord
+			if (!await _tokenProvider.SaveAuthorizationAsync(CreateRecord(tokens), reconnect, ct))
 			{
-				AccessToken = tokenResponse.AccessToken,
-				RefreshToken = tokenResponse.RefreshToken ?? string.Empty,
-				AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(expiresIn),
-				RefreshTokenExpiresAtUtc = tokenResponse.RefreshTokenExpiresIn > 0
-					? DateTimeOffset.UtcNow.AddSeconds(tokenResponse.RefreshTokenExpiresIn)
-					: DateTimeOffset.UtcNow.AddDays(365),
-				UpdatedAtUtc = DateTimeOffset.UtcNow
-			};
-
-			await tokenStore.SaveTokensAsync(record, ct);
-			logger.LogInformation("LinkedIn OAuth tokens acquired and saved to token store");
-
-			await Send.ResponseAsync(new LinkedInAuthCallbackResponse
-			{
-				Success = true,
-				Message = "LinkedIn authorization successful. Tokens have been saved."
-			}, 200, ct);
+				await RespondAsync(true, 409, "Initial setup required",
+					"Complete the API-key-protected LinkedIn setup before reconnecting.", ct);
+				return;
+			}
 		}
-		catch (Exception ex)
+		catch (Exception ex) when (!ct.IsCancellationRequested)
 		{
-			logger.LogError(ex, "Failed to exchange LinkedIn authorization code for tokens");
-			await Send.ResponseAsync(new LinkedInAuthCallbackResponse
-			{
-				Success = false,
-				Message = $"Token exchange failed: {ex.Message}"
-			}, 502, ct);
+			_logger.LogError("LinkedIn authorization failed ({ErrorType})", ex.GetType().Name);
+			await RespondAsync(reconnect, 502, "Couldn’t reconnect LinkedIn",
+				reconnect ? "BarretApi couldn’t complete authorization. Please try again." : $"Token exchange failed: {ex.Message}", ct);
+			return;
 		}
+
+		_logger.LogInformation("LinkedIn OAuth tokens acquired and saved to token store");
+		await RespondAsync(reconnect, 200, "LinkedIn reconnected",
+			reconnect ? "Your new credentials are saved. You can close this tab and review any failed posts."
+				: "LinkedIn authorization successful. Tokens have been saved.", ct);
+	}
+
+	private async Task RespondAsync(bool html, int status, string title, string message, CancellationToken ct)
+	{
+		if (html)
+		{
+			await ReconnectPage.WriteAsync(HttpContext.Response, status, title, message, ct);
+			return;
+		}
+
+		await Send.ResponseAsync(new LinkedInAuthCallbackResponse { Success = status == 200, Message = message }, status, ct);
+	}
+
+	private async Task<bool> IsConfiguredAuthorAsync(string accessToken, CancellationToken ct)
+	{
+		if (!_options.SupportsReconnect)
+		{
+			return false;
+		}
+
+		using var client = _httpClientFactory.CreateClient("LinkedInOAuth");
+		using var request = new HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{_options.ApiBaseUrl}/v2/userinfo");
+		request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+		using var response = await client.SendAsync(request, ct);
+		response.EnsureSuccessStatusCode();
+		var profile = await response.Content.ReadFromJsonAsync<MemberProfile>(ct);
+		return !string.IsNullOrWhiteSpace(profile?.Sub)
+			&& string.Equals(_options.AuthorUrn, $"urn:li:person:{profile.Sub}", StringComparison.Ordinal);
+	}
+
+	private sealed record MemberProfile(string? Sub);
+
+	private static LinkedInTokenRecord CreateRecord(LinkedInAccessTokenResponse tokens)
+	{
+		var now = DateTimeOffset.UtcNow;
+		return new LinkedInTokenRecord
+		{
+			AccessToken = tokens.AccessToken!,
+			RefreshToken = tokens.RefreshToken ?? string.Empty,
+			AccessTokenExpiresAtUtc = now.AddSeconds(tokens.ExpiresIn > 0 ? tokens.ExpiresIn : 3600),
+			RefreshTokenExpiresAtUtc = tokens.RefreshTokenExpiresIn > 0
+				? now.AddSeconds(tokens.RefreshTokenExpiresIn) : now.AddDays(365),
+			UpdatedAtUtc = now
+		};
 	}
 
 	private async Task<LinkedInAccessTokenResponse> ExchangeCodeAsync(
@@ -136,7 +167,7 @@ public sealed class LinkedInAuthCallbackEndpoint(
 		string redirectUri,
 		CancellationToken cancellationToken)
 	{
-		var httpClient = httpClientFactory.CreateClient("LinkedInOAuth");
+		using var httpClient = _httpClientFactory.CreateClient("LinkedInOAuth");
 
 		var form = new Dictionary<string, string>
 		{
@@ -148,7 +179,7 @@ public sealed class LinkedInAuthCallbackEndpoint(
 		};
 
 		using var content = new FormUrlEncodedContent(form);
-		var response = await httpClient.PostAsync("/oauth/v2/accessToken", content, cancellationToken);
+		using var response = await httpClient.PostAsync("/oauth/v2/accessToken", content, cancellationToken);
 
 		if (!response.IsSuccessStatusCode)
 		{
@@ -159,11 +190,5 @@ public sealed class LinkedInAuthCallbackEndpoint(
 
 		return await response.Content.ReadFromJsonAsync<LinkedInAccessTokenResponse>(cancellationToken)
 			?? throw new InvalidOperationException("LinkedIn token exchange returned an unreadable response.");
-	}
-
-	private string BuildRedirectUri()
-	{
-		var request = HttpContext.Request;
-		return $"{request.Scheme}://{request.Host}/api/linkedin/auth/callback";
 	}
 }

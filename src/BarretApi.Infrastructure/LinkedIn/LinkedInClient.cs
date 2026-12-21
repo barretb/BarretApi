@@ -1,4 +1,4 @@
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BarretApi.Core.Configuration;
@@ -39,7 +39,7 @@ public sealed class LinkedInClient(
             };
             await SetAuthHeadersAsync(request, cancellationToken);
 
-            var response = await httpClient.SendAsync(request, cancellationToken);
+            using var response = await httpClient.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 var error = await ReadErrorAsync(response, cancellationToken);
@@ -58,6 +58,10 @@ public sealed class LinkedInClient(
                 PublishedText = text
             };
         }
+		catch (PlatformAuthenticationException ex)
+		{
+			return CreateFailureResult(ex.Message, "AUTH_FAILED", ex);
+		}
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "LinkedIn API request failed");
@@ -144,7 +148,7 @@ public sealed class LinkedInClient(
         };
         await SetAuthHeadersAsync(request, cancellationToken);
 
-        var response = await httpClient.SendAsync(request, cancellationToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             var error = await ReadErrorAsync(response, cancellationToken);
@@ -237,6 +241,10 @@ public sealed class LinkedInClient(
         CancellationToken cancellationToken)
     {
         var statusCode = (int)response.StatusCode;
+		if (statusCode is 401 or 403)
+		{
+			throw new PlatformAuthenticationException("LinkedIn rejected posting access. Visit /api/linkedin/reconnect.");
+		}
 
         try
         {
@@ -267,8 +275,6 @@ public sealed class LinkedInClient(
     {
         return statusCode switch
         {
-            401 => "AUTH_FAILED",
-            403 => "AUTH_FAILED",
             429 => "RATE_LIMITED",
             400 => "VALIDATION_FAILED",
             422 => "VALIDATION_FAILED",

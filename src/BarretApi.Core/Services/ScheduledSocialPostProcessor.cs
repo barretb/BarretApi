@@ -297,10 +297,8 @@ public sealed class ScheduledSocialPostProcessor(
 
 		var platformResults = record.DeliveryResults;
 		var details = new AutomatedPostFailures();
-		if (history is not null && record.DeliveryTrackingEnabled)
-		{
-			details.RecordBatch("scheduled", record.AttemptCount, platformResults, [], history);
-		}
+		details.RecordBatch("scheduled", record.AttemptCount, platformResults, [],
+			record.DeliveryTrackingEnabled ? history : null);
 		var failures = platformResults.Where(r => !r.Success).ToList();
 		var errorDetails = failures.Count > 0
 			? string.Join("\n\n", failures.Select(f =>

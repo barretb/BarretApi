@@ -1,4 +1,4 @@
-namespace BarretApi.Core.Configuration;
+﻿namespace BarretApi.Core.Configuration;
 
 public sealed class LinkedInOptions
 {
@@ -10,6 +10,9 @@ public sealed class LinkedInOptions
     public string ApiBaseUrl { get; init; } = "https://api.linkedin.com";
     public string OAuthBaseUrl { get; init; } = "https://www.linkedin.com";
     public LinkedInTokenStorageOptions TokenStorage { get; init; } = new();
+
+	public bool SupportsReconnect => AuthorUrn.StartsWith("urn:li:person:", StringComparison.Ordinal)
+		&& AuthorUrn.Length > "urn:li:person:".Length;
 
     public string? Validate()
     {

@@ -1,3 +1,4 @@
+﻿using System.Net;
 using System.Net.Http.Json;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
@@ -9,118 +10,105 @@ using Microsoft.Extensions.Options;
 namespace BarretApi.Infrastructure.LinkedIn;
 
 public sealed class LinkedInTokenProvider(
-    HttpClient httpClient,
-    IOptions<LinkedInOptions> options,
-    ILinkedInTokenStore tokenStore,
-    ILogger<LinkedInTokenProvider> logger)
+	HttpClient httpClient,
+	IOptions<LinkedInOptions> options,
+	ILinkedInTokenStore tokenStore,
+	ILogger<LinkedInTokenProvider> logger)
 {
-    private readonly LinkedInOptions _options = options.Value;
-    private readonly SemaphoreSlim _refreshLock = new(1, 1);
-    private string? _cachedAccessToken;
-    private string? _cachedRefreshToken;
-    private DateTimeOffset _cachedTokenExpiresAtUtc = DateTimeOffset.MinValue;
+	private readonly HttpClient _httpClient = httpClient;
+	private readonly LinkedInOptions _options = options.Value;
+	private readonly ILinkedInTokenStore _tokenStore = tokenStore;
+	private readonly ILogger<LinkedInTokenProvider> _logger = logger;
+	private readonly SemaphoreSlim _refreshLock = new(1, 1);
+	private LinkedInTokenRecord? _cached;
 
-    public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default)
-    {
-        if (!string.IsNullOrWhiteSpace(_cachedAccessToken)
-            && _cachedTokenExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(2))
-        {
-            return _cachedAccessToken;
-        }
+	// Serialize callbacks with automatic refresh so an in-flight refresh cannot overwrite a reconnect.
+	public async Task<bool> SaveAuthorizationAsync(LinkedInTokenRecord record, bool reconnect, CancellationToken ct)
+	{
+		await _refreshLock.WaitAsync(ct);
+		try
+		{
+			if (reconnect && await _tokenStore.GetTokensAsync(ct) is null)
+			{
+				return false;
+			}
 
-        await _refreshLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(_cachedAccessToken)
-                && _cachedTokenExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(2))
-            {
-                return _cachedAccessToken;
-            }
+			await _tokenStore.SaveTokensAsync(record, ct);
+			_cached = record;
+			return true;
+		}
+		finally
+		{
+			_refreshLock.Release();
+		}
+	}
 
-            var storedTokens = await tokenStore.GetTokensAsync(cancellationToken);
-            if (storedTokens is null)
-            {
-                throw new InvalidOperationException(
-                    "No LinkedIn tokens found. Visit /api/linkedin/auth to authorize.");
-            }
+	public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default)
+	{
+		await _refreshLock.WaitAsync(cancellationToken);
+		try
+		{
+			if (_cached is null || _cached.AccessTokenExpiresAtUtc <= DateTimeOffset.UtcNow.AddMinutes(2))
+			{
+				// Another instance may already have renewed this authorization.
+				var stored = await _tokenStore.GetTokensAsync(cancellationToken)
+					?? throw new InvalidOperationException("No LinkedIn tokens found. Complete LinkedIn setup first.");
+				_cached = stored.AccessTokenExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(2)
+					? stored : await RefreshAsync(stored, cancellationToken);
+			}
+			return _cached.AccessToken;
+		}
+		finally
+		{
+			_refreshLock.Release();
+		}
+	}
 
-            if (storedTokens.AccessTokenExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(2))
-            {
-                _cachedAccessToken = storedTokens.AccessToken;
-                _cachedRefreshToken = storedTokens.RefreshToken;
-                _cachedTokenExpiresAtUtc = storedTokens.AccessTokenExpiresAtUtc;
-                return _cachedAccessToken;
-            }
+	private async Task<LinkedInTokenRecord> RefreshAsync(LinkedInTokenRecord stored, CancellationToken ct)
+	{
+		if (string.IsNullOrWhiteSpace(stored.RefreshToken))
+		{
+			throw new PlatformAuthenticationException("LinkedIn access expired. Visit /api/linkedin/reconnect.");
+		}
 
-            logger.LogInformation("LinkedIn access token expired, attempting refresh");
+		var response = await RefreshTokenAsync(stored.RefreshToken, ct);
+		if (string.IsNullOrWhiteSpace(response.AccessToken))
+		{
+			throw new InvalidOperationException("LinkedIn token response did not include an access token.");
+		}
 
-            if (string.IsNullOrWhiteSpace(storedTokens.RefreshToken))
-            {
-                throw new InvalidOperationException(
-                    "LinkedIn access token has expired and no refresh token is available. Visit /api/linkedin/auth to re-authorize.");
-            }
+		var now = DateTimeOffset.UtcNow;
+		var updated = new LinkedInTokenRecord
+		{
+			AccessToken = response.AccessToken,
+			RefreshToken = string.IsNullOrWhiteSpace(response.RefreshToken) ? stored.RefreshToken : response.RefreshToken,
+			AccessTokenExpiresAtUtc = now.AddSeconds(response.ExpiresIn > 0 ? response.ExpiresIn : 3600),
+			RefreshTokenExpiresAtUtc = response.RefreshTokenExpiresIn > 0
+				? now.AddSeconds(response.RefreshTokenExpiresIn) : stored.RefreshTokenExpiresAtUtc,
+			UpdatedAtUtc = now
+		};
+		await _tokenStore.SaveTokensAsync(updated, ct);
+		_logger.LogInformation("LinkedIn tokens refreshed and persisted to store");
+		return updated;
+	}
 
-            var response = await RefreshTokenAsync(storedTokens.RefreshToken, cancellationToken);
+	private async Task<LinkedInAccessTokenResponse> RefreshTokenAsync(string refreshToken, CancellationToken ct)
+	{
+		using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+		{
+			["grant_type"] = "refresh_token",
+			["refresh_token"] = refreshToken,
+			["client_id"] = _options.ClientId,
+			["client_secret"] = _options.ClientSecret
+		});
+		using var response = await _httpClient.PostAsync("/oauth/v2/accessToken", content, ct);
+		if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+		{
+			throw new PlatformAuthenticationException("LinkedIn token refresh was denied. Visit /api/linkedin/reconnect.");
+		}
 
-            if (string.IsNullOrWhiteSpace(response.AccessToken))
-            {
-                throw new InvalidOperationException("LinkedIn token response did not include an access token.");
-            }
-
-            var expiresIn = response.ExpiresIn > 0 ? response.ExpiresIn : 3600;
-            var newRefreshToken = !string.IsNullOrWhiteSpace(response.RefreshToken)
-                ? response.RefreshToken
-                : storedTokens.RefreshToken;
-
-            var updatedRecord = new LinkedInTokenRecord
-            {
-                AccessToken = response.AccessToken,
-                RefreshToken = newRefreshToken,
-                AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(expiresIn),
-                RefreshTokenExpiresAtUtc = response.RefreshTokenExpiresIn > 0
-                    ? DateTimeOffset.UtcNow.AddSeconds(response.RefreshTokenExpiresIn)
-                    : storedTokens.RefreshTokenExpiresAtUtc,
-                UpdatedAtUtc = DateTimeOffset.UtcNow
-            };
-
-            await tokenStore.SaveTokensAsync(updatedRecord, cancellationToken);
-            logger.LogInformation("LinkedIn tokens refreshed and persisted to store");
-
-            _cachedAccessToken = updatedRecord.AccessToken;
-            _cachedRefreshToken = updatedRecord.RefreshToken;
-            _cachedTokenExpiresAtUtc = updatedRecord.AccessTokenExpiresAtUtc;
-
-            return _cachedAccessToken;
-        }
-        finally
-        {
-            _refreshLock.Release();
-        }
-    }
-
-    private async Task<LinkedInAccessTokenResponse> RefreshTokenAsync(
-        string refreshToken,
-        CancellationToken cancellationToken)
-    {
-        var form = new Dictionary<string, string>
-        {
-            ["grant_type"] = "refresh_token",
-            ["refresh_token"] = refreshToken,
-            ["client_id"] = _options.ClientId,
-            ["client_secret"] = _options.ClientSecret
-        };
-
-        using var content = new FormUrlEncodedContent(form);
-        var httpResponse = await httpClient.PostAsync("/oauth/v2/accessToken", content, cancellationToken);
-
-        if (!httpResponse.IsSuccessStatusCode)
-        {
-            var errorBody = await httpResponse.Content.ReadFromJsonAsync<LinkedInErrorResponse>(cancellationToken);
-            var message = errorBody?.ErrorDescription ?? errorBody?.Message ?? $"HTTP {(int)httpResponse.StatusCode}";
-            throw new InvalidOperationException($"LinkedIn token refresh failed: {message}");
-        }
-
-        return await httpResponse.Content.ReadFromJsonAsync<LinkedInAccessTokenResponse>(cancellationToken)
-            ?? throw new InvalidOperationException("LinkedIn token refresh returned an unreadable response.");
-    }
+		response.EnsureSuccessStatusCode();
+		return await response.Content.ReadFromJsonAsync<LinkedInAccessTokenResponse>(ct)
+			?? throw new InvalidOperationException("LinkedIn token refresh returned an unreadable response.");
+	}
 }

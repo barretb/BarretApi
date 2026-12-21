@@ -16,6 +16,17 @@ job failure message shares the same four-hour window.
 
 ## Reading an alert
 
+### Renew LinkedIn access
+
+For a LinkedIn `AUTH_FAILED` alert on a personal account, choose
+**Reconnect LinkedIn** in the email or use the plain-text link. Select
+**Reconnect LinkedIn** on the page and approve access with the configured
+posting account. [Renewal](../README.md#reconnect-linkedin) requires no
+API key and does not retry the post. Return to the email to review any
+eligible retry. The reconnect link works independently of posting history
+and contains no retry credential. It uses the same HTTPS origin as
+retry links. Test emails omit it.
+
 ### Retry in the browser
 
 Select **Review retry** for a single platform. The button opens a review
@@ -34,7 +45,7 @@ If delivery was uncertain, verify that neither the post nor any thread
 segment exists before checking the box. Close the
 page to cancel. Save the new history ID if a delivery fails again.
 
-Each link is private. Anyone with it can view and retry that delivery
+Each retry link is private. Anyone with it can view and retry that delivery
 for up to 24 hours. Do not forward the email. The existing history claim
 prevents a second send from the same entry for that platform. If the link
 expires, check posting history and use the manual instructions below.

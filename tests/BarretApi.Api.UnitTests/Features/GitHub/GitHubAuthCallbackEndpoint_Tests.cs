@@ -4,6 +4,7 @@ using BarretApi.Api.Features.LinkedInAuth;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
+using BarretApi.Infrastructure.LinkedIn;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
@@ -62,7 +63,10 @@ public sealed class GitHubAuthCallbackEndpoint_Tests
 		using var cache = new MemoryCache(new MemoryCacheOptions());
 		var factory = Substitute.For<IHttpClientFactory>();
 		var store = Substitute.For<ILinkedInTokenStore>();
-		var endpoint = Factory.Create<LinkedInAuthCallbackEndpoint>(factory, Options.Create(new LinkedInOptions()), store,
+		var options = Options.Create(new LinkedInOptions());
+		using var client = new HttpClient();
+		var provider = new LinkedInTokenProvider(client, options, store, Substitute.For<ILogger<LinkedInTokenProvider>>());
+		var endpoint = Factory.Create<LinkedInAuthCallbackEndpoint>(factory, options, provider,
 			Substitute.For<ILogger<LinkedInAuthCallbackEndpoint>>(), new OAuthStateService(cache, TimeProvider.System));
 
 		await endpoint.HandleAsync(new LinkedInAuthCallbackRequest { Code = "code", State = "unverified" }, default);

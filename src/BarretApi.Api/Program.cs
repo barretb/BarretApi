@@ -1,5 +1,6 @@
 ﻿using BarretApi.Api.Auth;
 using BarretApi.Api.Features.EmailRetry;
+using BarretApi.Api.Features.LinkedInAuth;
 using BarretApi.Api.Scheduling;
 using BarretApi.Api.Validation;
 using BarretApi.Core.Configuration;
@@ -77,6 +78,7 @@ builder.Services
 builder.Services.AddAuthorization();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<OAuthStateService>();
+builder.Services.AddRateLimiter(LinkedInReconnectEndpoint.ConfigureRateLimit);
 builder.Services.AddFastEndpoints();
 builder.Services.SwaggerDocument(options =>
 {
@@ -105,11 +107,8 @@ builder.Services.AddHttpClient<LinkedInClient>((sp, client) =>
 	client.BaseAddress = new Uri(linkedInOptions["ApiBaseUrl"] ?? "https://api.linkedin.com");
 });
 
-builder.Services.AddHttpClient<LinkedInTokenProvider>((sp, client) =>
-{
-	var linkedInOptions = builder.Configuration.GetSection(LinkedInOptions.SectionName);
-	client.BaseAddress = new Uri(linkedInOptions["OAuthBaseUrl"] ?? "https://www.linkedin.com");
-});
+builder.Services.AddSingleton(sp => ActivatorUtilities.CreateInstance<LinkedInTokenProvider>(sp,
+	sp.GetRequiredService<IHttpClientFactory>().CreateClient("LinkedInOAuth")));
 
 builder.Services.AddHttpClient("LinkedInOAuth", (sp, client) =>
 {
@@ -271,6 +270,7 @@ using var seedTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 await app.Services.GetRequiredService<BuiltInJobSeeder>().SeedAsync(seedTimeout.Token);
 
 app.UseCors();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseFastEndpoints();

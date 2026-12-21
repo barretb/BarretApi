@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using BarretApi.Api.Features.LinkedInAuth;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
@@ -12,7 +13,7 @@ namespace BarretApi.Api.Features.EmailRetry;
 internal sealed record RetryTicket(string HistoryId, string Platform, bool RequiresVerification, bool Simulation);
 
 public sealed class EmailRetryLinks(IDataProtectionProvider provider, IOptions<EmailOptions> options,
-	TimeProvider clock, ILogger<EmailRetryLinks> logger) : IEmailRetryLinkFactory
+	TimeProvider clock, ILogger<EmailRetryLinks> logger, IOptions<LinkedInOptions> linkedIn) : IEmailRetryLinkFactory
 {
 	internal const string Route = "/api/notifications/retry";
 	private readonly ITimeLimitedDataProtector _protector = provider
@@ -20,6 +21,25 @@ public sealed class EmailRetryLinks(IDataProtectionProvider provider, IOptions<E
 	private readonly EmailOptions _options = options.Value;
 	private readonly TimeProvider _clock = clock;
 	private readonly ILogger<EmailRetryLinks> _logger = logger;
+	private readonly LinkedInOptions _linkedIn = linkedIn.Value;
+
+	public string? CreateLinkedInReconnect()
+	{
+		return _linkedIn.SupportsReconnect && GetOrigin() is { } origin
+			? origin + LinkedInReconnectPageEndpoint.Route : null;
+	}
+
+	private string? GetOrigin()
+	{
+		if (!Uri.TryCreate(_options.RetryBaseUrl, UriKind.Absolute, out var origin)
+			|| origin.Scheme != Uri.UriSchemeHttps || origin.UserInfo.Length != 0
+			|| origin.PathAndQuery != "/" || origin.Fragment.Length != 0)
+		{
+			_logger.LogWarning("Invalid email link origin. Sending manual instructions only.");
+			return null;
+		}
+		return origin.GetLeftPart(UriPartial.Authority);
+	}
 
 	public string? Create(string historyId, PlatformFailure failure, bool simulation)
 	{
@@ -29,11 +49,8 @@ public sealed class EmailRetryLinks(IDataProtectionProvider provider, IOptions<E
 		{
 			return null;
 		}
-		if (!Uri.TryCreate(_options.RetryBaseUrl, UriKind.Absolute, out var origin)
-			|| origin.Scheme != Uri.UriSchemeHttps || origin.UserInfo.Length != 0
-			|| origin.PathAndQuery != "/" || origin.Fragment.Length != 0)
+		if (GetOrigin() is not { } origin)
 		{
-			_logger.LogWarning("Invalid email retry origin. Sending manual instructions only.");
 			return null;
 		}
 
@@ -42,7 +59,7 @@ public sealed class EmailRetryLinks(IDataProtectionProvider provider, IOptions<E
 			var ticket = new RetryTicket(historyId, failure.Platform, failure.Next == FailureAction.Verify, simulation);
 			var token = _protector.Protect(JsonSerializer.Serialize(ticket), _clock.GetUtcNow().AddHours(24));
 			// The browser fragment stays out of HTTP request URLs and access logs.
-			return $"{origin.GetLeftPart(UriPartial.Authority)}{Route}#{token}";
+			return $"{origin}{Route}#{token}";
 		}
 		catch (CryptographicException)
 		{

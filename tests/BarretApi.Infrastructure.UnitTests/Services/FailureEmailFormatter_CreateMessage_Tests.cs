@@ -114,7 +114,48 @@ public sealed class FailureEmailFormatter_CreateMessage_Tests
 		html.ShouldContain("24 hours");
 		html.ShouldContain("Do not forward");
 		message.Body.ShouldNotContain("https://alerts.example.org/");
-		links.ReceivedCalls().Count().ShouldBe(2);
+		links.Received(2).Create("receipt", Arg.Any<PlatformFailure>(), false);
+	}
+
+	[Fact]
+	public void OffersOneReconnectLink_GivenRepeatedLinkedInAuthFailuresWithoutHistory()
+	{
+		const string url = "https://alerts.example.org/api/linkedin/reconnect";
+		var links = Substitute.For<IEmailRetryLinkFactory>();
+		links.CreateLinkedInReconnect().Returns(url);
+		var failure = new PlatformFailure("linkedin", "AUTH_FAILED", FailureAction.Unavailable);
+		var details = new FailureEmailDetails("Failed")
+		{
+			Batches = [new("rss", 1, null, null, [failure]), new("rss", 2, null, null, [failure])]
+		};
+
+		using var message = FailureEmailFormatter.CreateMessage("job:daily", details, null, links);
+		var html = ReadHtml(message);
+
+		html.Split(url).Length.ShouldBe(2);
+		html.ShouldContain(">Reconnect LinkedIn</a>");
+		html.ShouldNotContain("Review retry");
+		message.Body.ShouldContain(url);
+	}
+
+	[Theory]
+	[InlineData("linkedin", "PLATFORM_ERROR", null)]
+	[InlineData("mastodon", "AUTH_FAILED", null)]
+	[InlineData("linkedin", "AUTH_FAILED", "TEST ONLY")]
+	public void OmitsReconnect_GivenUnrelatedOrSimulatedFailure(string platform, string code, string? notice)
+	{
+		var links = Substitute.For<IEmailRetryLinkFactory>();
+		var details = new FailureEmailDetails("Failed")
+		{
+			TestNotice = notice,
+			Batches = [new("rss", 1, null, null, [new(platform, code, FailureAction.Unavailable)])]
+		};
+
+		using var message = FailureEmailFormatter.CreateMessage("job:daily", details, null, links);
+
+		links.DidNotReceive().CreateLinkedInReconnect();
+		ReadHtml(message).ShouldNotContain("Reconnect LinkedIn");
+		message.Body.ShouldNotContain("Reconnect LinkedIn");
 	}
 
 	[Fact]

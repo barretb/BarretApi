@@ -212,6 +212,14 @@ public sealed class EmailRetryEndpoint_HandleAsync_Tests : IAsyncDisposable
 	public void SkipsUnsafeOrigin_GivenInvalidConfiguration(string url)
 	{
 		CreateLinks(url).Create(Id, Failure(), false).ShouldBeNull();
+		CreateLinks(url).CreateLinkedInReconnect().ShouldBeNull();
+	}
+
+	[Fact]
+	public void CreatesPublicReconnectLink_GivenPersonalAccount()
+	{
+		_links.CreateLinkedInReconnect().ShouldBe("https://alerts.example.org/api/linkedin/reconnect");
+		CreateLinks("https://alerts.example.org", author: "urn:li:organization:123").CreateLinkedInReconnect().ShouldBeNull();
 	}
 
 	private string Token(FailureAction action = FailureAction.Retry, bool simulation = false)
@@ -227,7 +235,7 @@ public sealed class EmailRetryEndpoint_HandleAsync_Tests : IAsyncDisposable
 		return new PlatformFailure("mastodon", "RATE_LIMITED", action);
 	}
 
-	private EmailRetryLinks CreateLinks(string url, TimeProvider? clock = null)
+	private EmailRetryLinks CreateLinks(string url, TimeProvider? clock = null, string author = "urn:li:person:abc")
 	{
 		var options = Options.Create(new EmailOptions
 		{
@@ -239,7 +247,8 @@ public sealed class EmailRetryEndpoint_HandleAsync_Tests : IAsyncDisposable
 			FromAddress = "",
 			ToAddress = ""
 		});
-		return new EmailRetryLinks(_provider, options, clock ?? _clock, NullLogger<EmailRetryLinks>.Instance);
+		return new EmailRetryLinks(_provider, options, clock ?? _clock, NullLogger<EmailRetryLinks>.Instance,
+			Options.Create(new LinkedInOptions { AuthorUrn = author }));
 	}
 
 	private static PostHistoryDetails Receipt(string status)

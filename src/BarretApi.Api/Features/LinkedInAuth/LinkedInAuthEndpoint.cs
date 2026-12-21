@@ -26,15 +26,9 @@ public sealed class LinkedInAuthEndpoint(IOptions<LinkedInOptions> options, OAut
 
 	public override async Task HandleAsync(CancellationToken ct)
 	{
-		var redirectUri = BuildRedirectUri();
 		var state = _stateService.Create(HttpContext, "linkedin");
-
-		var authUrl = $"{_options.OAuthBaseUrl}/oauth/v2/authorization"
-			+ $"?response_type=code"
-			+ $"&client_id={Uri.EscapeDataString(_options.ClientId)}"
-			+ $"&redirect_uri={Uri.EscapeDataString(redirectUri)}"
-			+ $"&state={state}"
-			+ $"&scope={Uri.EscapeDataString("openid profile w_member_social")}";
+		var authUrl = LinkedInOAuth.AuthorizationUrl(HttpContext.Request, _options, state);
+		HttpContext.Response.Headers.CacheControl = "no-store";
 
 		var accept = HttpContext.Request.Headers.Accept.ToString();
 		if (accept.Contains("text/html", StringComparison.OrdinalIgnoreCase))
@@ -47,10 +41,22 @@ public sealed class LinkedInAuthEndpoint(IOptions<LinkedInOptions> options, OAut
 			await Send.ResponseAsync(new { authUrl }, cancellation: ct);
 		}
 	}
+}
 
-	private string BuildRedirectUri()
+internal static class LinkedInOAuth
+{
+	internal const string Reconnect = "linkedin-reconnect";
+
+	internal static string AuthorizationUrl(HttpRequest request, LinkedInOptions options, string state)
 	{
-		var request = HttpContext.Request;
+		return $"{options.OAuthBaseUrl}/oauth/v2/authorization"
+			+ $"?response_type=code&client_id={Uri.EscapeDataString(options.ClientId)}"
+			+ $"&redirect_uri={Uri.EscapeDataString(CallbackUrl(request))}"
+			+ $"&state={state}&scope={Uri.EscapeDataString("openid profile w_member_social")}";
+	}
+
+	internal static string CallbackUrl(HttpRequest request)
+	{
 		return $"{request.Scheme}://{request.Host}/api/linkedin/auth/callback";
 	}
 }

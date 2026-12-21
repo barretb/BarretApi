@@ -21,21 +21,25 @@ internal sealed class FailureEmailFormatter(IEmailRetryLinkFactory? links, bool 
 		var job = postType.StartsWith("job:", StringComparison.Ordinal);
 		var name = job ? postType[4..] : postType;
 		var timestamp = $"{DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC";
+		var reconnect = details.TestNotice is null && details.Batches
+			.Any(b => b.Failures.Any(f => f is { Platform: "linkedin", Code: "AUTH_FAILED" }))
+			? links?.CreateLinkedInReconnect() : null;
 		var message = new MailMessage
 		{
 			Subject = job ? $"BarretApi job alert — {name}" : $"BarretApi: {name} Post Failure",
 			SubjectEncoding = Encoding.UTF8,
-			Body = PlainText(details, context, timestamp, job ? null : name),
+			Body = PlainText(details, context, timestamp, job ? null : name, reconnect),
 			BodyEncoding = Encoding.UTF8
 		};
 		// MailMessage emits the text body first, then the preferred HTML alternative.
 		var formatter = new FailureEmailFormatter(links, details.TestNotice is not null);
-		var html = formatter.Html(name, details, context, timestamp);
+		var html = formatter.Html(name, details, context, timestamp, reconnect);
 		message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(html, Encoding.UTF8, MediaTypeNames.Text.Html));
 		return message;
 	}
 
-	private static string PlainText(FailureEmailDetails details, IDictionary<string, string>? context, string timestamp, string? postType)
+	private static string PlainText(FailureEmailDetails details, IDictionary<string, string>? context, string timestamp,
+		string? postType, string? reconnect)
 	{
 		var body = new StringBuilder();
 		if (postType is not null)
@@ -43,6 +47,10 @@ internal sealed class FailureEmailFormatter(IEmailRetryLinkFactory? links, bool 
 			body.AppendLine($"A {postType} post has failed.").AppendLine().AppendLine("Error details");
 		}
 		body.AppendLine(details.ToPlainText()).AppendLine();
+		if (reconnect is not null)
+		{
+			body.AppendLine($"Reconnect LinkedIn: {reconnect}").AppendLine("Reconnecting does not retry any posts.").AppendLine();
+		}
 		if (context is { Count: > 0 })
 		{
 			body.AppendLine("Additional context");
@@ -55,7 +63,8 @@ internal sealed class FailureEmailFormatter(IEmailRetryLinkFactory? links, bool 
 		return body.AppendLine($"Timestamp: {timestamp}").ToString();
 	}
 
-	private string Html(string name, FailureEmailDetails details, IDictionary<string, string>? context, string timestamp)
+	private string Html(string name, FailureEmailDetails details, IDictionary<string, string>? context, string timestamp,
+		string? reconnect)
 	{
 		var content = new StringBuilder();
 		if (details.TestNotice is { } notice)
@@ -63,6 +72,13 @@ internal sealed class FailureEmailFormatter(IEmailRetryLinkFactory? links, bool 
 			content.AppendLine($"<p style=\"margin:0 0 18px;padding:12px;background:#e0f2fe;color:#0c4a6e;border-left:4px solid #0284c7\"><strong>{HtmlEncode(notice)}</strong></p>");
 		}
 		content.AppendLine($"<div style=\"overflow-wrap:anywhere\">{HtmlEncode(details.Message).ReplaceLineEndings("<br>")}</div>");
+		if (reconnect is not null)
+		{
+			content.AppendLine($"""
+				<p>LinkedIn posting access needs attention. Reconnecting does not retry any posts.</p>
+				<a href="{HtmlEncode(reconnect)}" rel="noreferrer" style="display:inline-block;margin-bottom:12px;background:#065f56;border-radius:6px;color:white;font-weight:bold;text-decoration:none;padding:11px 16px">Reconnect LinkedIn</a>
+				""");
+		}
 		if (details.Batches.Count > 0)
 		{
 			AppendInstructions(content, details);

@@ -33,6 +33,7 @@ for long posts and automated blog promotion from an RSS feed.
     - [POST /api/jobs/{name}/run — Run a Job Immediately](docs/JOB_SCHEDULER.md#post-apijobsnamerun--run-a-job-immediately)
     - [GET /api/jobs/{name}/runs — List a Job's Run History](docs/JOB_SCHEDULER.md#get-apijobsnameruns--list-a-jobs-run-history)
     - [GET /api/jobs/types — List Registered Job Types](docs/JOB_SCHEDULER.md#get-apijobstypes--list-registered-job-types)
+  - [Reconnect LinkedIn](#reconnect-linkedin)
   - [GET /api/linkedin/auth — Initiate LinkedIn OAuth Flow](#get-apilinkedinauth--initiate-linkedin-oauth-flow)
   - [GET /api/linkedin/auth/callback — LinkedIn OAuth Callback](#get-apilinkedinauthcallback--linkedin-oauth-callback)
   - [GET /api/linkedin/profile — Get LinkedIn Profile](#get-apilinkedinprofile--get-linkedin-profile)
@@ -95,9 +96,13 @@ Swagger UI is available in development at the root URL when running the API.
 
 ## Authentication
 
-All mutating endpoints require an API key passed via the `X-Api-Key` header. The key is configured in the Aspire AppHost as the `Auth:ApiKey` parameter.
+Authenticated API requests use the `X-Api-Key` header. The key is
+configured in the Aspire AppHost as the `Auth:ApiKey` parameter.
 
-Starting either OAuth flow (`/api/linkedin/auth` or `/api/github/auth`) requires `X-Api-Key`. Callback and profile endpoints remain anonymous. All other GitHub endpoints require the API key.
+Starting OAuth setup (`/api/linkedin/auth` or `/api/github/auth`) requires
+`X-Api-Key`. [Reconnecting a personal LinkedIn account](#reconnect-linkedin)
+uses LinkedIn sign-in instead. Callback and profile endpoints remain
+anonymous. All other GitHub endpoints require the API key.
 
 OAuth setup must start and finish in the same HTTPS browser session. Each authorization request sets a Secure, HttpOnly, SameSite=Lax cookie and a provider-specific, single-use state that expires after ten minutes. Missing, mismatched, expired, or replayed state is rejected with HTTP 400 before any token exchange. A new setup attempt for the same provider in the same browser replaces the previous cookie.
 
@@ -1601,6 +1606,23 @@ See **[docs/JOB_SCHEDULER.md](docs/JOB_SCHEDULER.md)** for the full endpoint ref
 
 ---
 
+### Reconnect LinkedIn
+
+Bookmark [Reconnect LinkedIn](https://api.barretblake.com/api/linkedin/reconnect)
+or open `/api/linkedin/reconnect` on your deployment’s HTTPS origin.
+Choose **Reconnect LinkedIn**, sign in with the personal account configured
+for posting, and approve access in the same browser within 10 minutes.
+The **LinkedIn reconnected** confirmation means the credentials have been
+saved. Reconnecting does not publish anything or retry a failed delivery.
+
+Opening the page (`GET`) has no side effects. Its same-origin form
+(`POST` to the same path) starts OAuth without an API key and uses the
+existing LinkedIn callback. The server checks the new token’s LinkedIn
+member ID against the [configured author](#linkedin) before replacing
+an existing connection. A different account, missing profile or expired
+request leaves stored tokens unchanged. First-time setup and organization
+accounts use the API-key flow below.
+
 ### GET /api/linkedin/auth — Initiate LinkedIn OAuth Flow
 
 Starts the LinkedIn OAuth authorization flow. Call with the API key from the same HTTPS browser session that will receive the callback. Requests accepting HTML redirect to the provider; JSON requests return an authorization URL.
@@ -2663,6 +2685,11 @@ layout without publishing a post.
 
 #### Retry from an email
 
+For a personal account, a LinkedIn `AUTH_FAILED` alert includes one
+**[Reconnect LinkedIn](#reconnect-linkedin)** button and a plain-text
+link, even when no retry is available. Renew access first, then review
+the failed delivery separately. Simulated alerts omit the reconnect link.
+
 Choose **Review retry** for the failed platform. Check the preview of
 the saved text, hashtags, images and alt text before confirming in the
 browser. Thread previews show each part with its own images. If the
@@ -2673,10 +2700,10 @@ was uncertain, check the account for the post and any thread segments
 before checking the confirmation box. The result shows the new history
 ID when a retry was attempted.
 
-Keep the email private. Anyone with a link can view the post and confirm
+Keep the email private. Anyone with a retry link can view the post and confirm
 that delivery for up to 24 hours. Opening it does not send a post.
 Successful platforms, partial threads and unavailable snapshots have
-no button. The manual
+no retry button. The manual
 [history retry](#manual-retries-from-history) remains available for
 eligible deliveries after a link expires.
 
