@@ -1,4 +1,4 @@
-using Azure;
+﻿using Azure;
 using Azure.Data.Tables;
 using Azure.Identity;
 using BarretApi.Core.Configuration;
@@ -175,6 +175,7 @@ public sealed class AzureTableScheduledJobRepository : IScheduledJobRepository
             ["TimeZoneId"] = job.TimeZoneId,
             ["ArgumentsJson"] = job.ArgumentsJson,
             ["IsEnabled"] = job.IsEnabled,
+            ["AutoDisabled"] = job.AutoDisabled,
             ["NextRunUtc"] = job.NextRunUtc,
             ["LastRunUtc"] = job.LastRunUtc,
             ["LastRunStatus"] = job.LastRunStatus?.ToString(),
@@ -201,6 +202,7 @@ public sealed class AzureTableScheduledJobRepository : IScheduledJobRepository
             TimeZoneId = entity.GetString("TimeZoneId") ?? "UTC",
             ArgumentsJson = entity.GetString("ArgumentsJson"),
             IsEnabled = entity.GetBoolean("IsEnabled") ?? false,
+            AutoDisabled = entity.GetBoolean("AutoDisabled") ?? false,
             NextRunUtc = entity.GetDateTimeOffset("NextRunUtc"),
             LastRunUtc = entity.GetDateTimeOffset("LastRunUtc"),
             LastRunStatus = ParseStatus(entity.GetString("LastRunStatus")),

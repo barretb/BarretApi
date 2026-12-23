@@ -69,7 +69,10 @@ builder.Services
 builder.Services.AddSingleton<IValidateOptions<JobSchedulerOptions>>(
 	new OptionsValidatorAdapter<JobSchedulerOptions>(o => o.Validate()));
 
-builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+builder.Services.AddOptions<EmailOptions>()
+	.Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+	.Validate(o => o.DailyDigestHourEastern is >= -1 and <= 23, "Email:DailyDigestHourEastern must be -1 or 0 through 23.")
+	.ValidateOnStart();
 
 builder.Services
 	.AddAuthentication(ApiKeyAuthHandler.SchemeName)
@@ -161,7 +164,12 @@ builder.Services.AddSingleton<IScheduledJobHandler, PurgeJobRunsJobHandler>();
 builder.Services.AddSingleton<JobHandlerRegistry>();
 builder.Services.AddSingleton<JobDispatcher>();
 builder.Services.AddSingleton<BuiltInJobSeeder>();
+builder.Services.AddSingleton<SchedulerMonitor>();
+builder.Services.AddSingleton<LinkedInExpiryMonitor>();
+builder.Services.AddSingleton<ActivityDigest>();
+builder.Services.AddHealthChecks().AddCheck<SchedulerHealthCheck>("scheduler");
 builder.Services.AddHostedService<JobSchedulerHostedService>();
+builder.Services.AddHostedService<MonitoringHostedService>();
 builder.Services.AddSingleton<IEmailRateLimiter>(sp =>
 {
 	var storage = sp.GetRequiredService<IOptions<ScheduledSocialPostOptions>>().Value.TableStorage;

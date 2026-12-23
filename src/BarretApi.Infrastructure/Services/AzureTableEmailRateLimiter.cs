@@ -16,7 +16,8 @@ public sealed class AzureTableEmailRateLimiter(
 	private readonly ILogger<AzureTableEmailRateLimiter> _logger = logger;
 	private volatile bool _ready;
 
-	public async Task<bool> TrySendAsync(string key, Func<CancellationToken, Task> sendAsync, CancellationToken cancellationToken = default)
+	public async Task<bool> TrySendAsync(string key, Func<CancellationToken, Task> sendAsync,
+		CancellationToken cancellationToken = default, DateTimeOffset? suppressUntilUtc = null)
 	{
 		var reservation = await TryReserveAsync(key, cancellationToken);
 		if (reservation is null)
@@ -34,7 +35,7 @@ public sealed class AzureTableEmailRateLimiter(
 		finally
 		{
 			// The request can be cancelled after SMTP accepts the message.
-			await FinishAsync(reservation, accepted);
+			await FinishAsync(reservation, accepted, suppressUntilUtc);
 		}
 	}
 
@@ -71,7 +72,7 @@ public sealed class AzureTableEmailRateLimiter(
 		}
 	}
 
-	private async Task FinishAsync(TableEntity row, bool accepted)
+	private async Task FinishAsync(TableEntity row, bool accepted, DateTimeOffset? suppressUntilUtc)
 	{
 		try
 		{
@@ -80,7 +81,7 @@ public sealed class AzureTableEmailRateLimiter(
 			{
 				var now = _clock.GetUtcNow();
 				row["LastEmailSentUtc"] = now;
-				row["NextAllowedUtc"] = now + IEmailRateLimiter.Window;
+				row["NextAllowedUtc"] = suppressUntilUtc ?? now + IEmailRateLimiter.Window;
 			}
 			else
 			{

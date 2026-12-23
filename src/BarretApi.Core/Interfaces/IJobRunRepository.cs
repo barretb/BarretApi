@@ -1,10 +1,13 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 
 namespace BarretApi.Core.Interfaces;
 
 public interface IJobRunRepository
 {
     Task AddAsync(JobRunRecord run, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<JobRunRecord>> GetStartedBetweenAsync(
+        DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken);
 
     /// <summary>
     /// Runs for one job, newest first, capped at <paramref name="maxCount"/>.

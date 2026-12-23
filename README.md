@@ -1606,6 +1606,50 @@ See **[docs/JOB_SCHEDULER.md](docs/JOB_SCHEDULER.md)** for the full endpoint ref
 
 ---
 
+#### Scheduler health
+
+Use the API key to see the last successful scheduler pass and current issues.
+
+```http
+GET /api/monitoring/scheduler
+X-Api-Key: <your-api-key>
+```
+
+Example HTTP 200 response
+
+```json
+{
+  "enabled": true,
+  "lastSuccessfulTickUtc": "2026-12-23T13:00:00+00:00",
+  "issues": [
+    {
+      "jobName": "daily-tip",
+      "reason": "RepeatedFailures",
+      "message": "3 consecutive runs had failures or incomplete deliveries."
+    }
+  ]
+}
+```
+
+An empty `issues` array means no problem was detected. A disabled scheduler
+reports `enabled: false` and skips checks. The timestamp is null until the
+current process completes its first pass.
+
+- **Heartbeat** flags no successful pass for 10 minutes or three tick intervals,
+  whichever is longer. Public `GET /health` returns HTTP 503 during this state
+  and recovers after the next successful pass. It never includes job names.
+- **Overdue** flags an enabled idle job with no next run or one late by the
+  same threshold. **Stalled** flags a running job with a missing or expired
+  claim, using the scheduler claim timeout.
+- **AutoDisabled** flags jobs disabled by the scheduler after a configuration
+  error. Saving the job clears the flag. Manual pauses do not set it.
+- **RepeatedFailures** flags at least three consecutive unsuccessful runs,
+  including partial delivery. Job issues alone do not fail public health.
+
+Checks run in the API process. Detecting a full outage still requires a
+separate availability monitor. See [monitoring emails](#monitoring-emails)
+for alert timing.
+
 ### Reconnect LinkedIn
 
 Bookmark [Reconnect LinkedIn](https://api.barretblake.com/api/linkedin/reconnect)
@@ -2683,6 +2727,36 @@ the API path and JSON body together. Use the
 [test notification](#test-failure-notification-email) to preview the
 layout without publishing a post.
 
+#### Monitoring emails
+
+With both the [scheduler](#job-scheduler-configuration) and email enabled,
+three independent checks run at startup and every five minutes. They use the
+existing email recipient and do not publish content.
+
+- **LinkedIn** sends a reminder when the stored authorization has at most
+  seven days remaining and another in the last 24 hours. Only the most
+  urgent window applies on startup. A later refresh token expiry counts
+  when a refresh token is present. Missing and expired credentials skip
+  advance reminders. Personal accounts with a valid HTTPS origin get the
+  [Reconnect LinkedIn](#reconnect-linkedin) button.
+- **Scheduler health** emails share the four-hour limit with failure emails
+  for the same job. Heartbeat alerts have a separate four-hour limit.
+  [Scheduler health](#scheduler-health) shows current issues even when
+  email is disabled or a repeat alert is suppressed.
+- **Daily activity** arrives on the first check at or after 8 AM Eastern
+  by default. It covers yesterday from midnight to midnight in New York,
+  including daylight-saving changes. It counts platform deliveries, failed
+  attempts (even if later recovered), publishing retries, failed or aborted
+  jobs and runs with retries. It includes up to 20 recent publishing
+  attempts and 20 upcoming entries for the next 24 hours, combining pending
+  one-off posts with each enabled job's next run. Previews include up to
+  100 characters of post text.
+
+The digest catches up later the same day after a restart. It does not send
+a backlog for missed days. Each digest date and LinkedIn reminder window
+uses a separate reservation in the existing email rate limit store. A
+failed send releases the reservation for another check.
+
 #### Retry from an email
 
 For a personal account, a LinkedIn `AUTH_FAILED` alert includes one
@@ -2723,7 +2797,8 @@ An email failure is logged and never causes another publish.
 
 | Config Key | Aspire Parameter | Environment Variable | Required | Default | Description |
 |---|---|---|---|---|---|
-| `Email:Enabled` | — | `Email__Enabled` | No | `false` | Enable alerts. |
+| `Email:Enabled` | — | `Email__Enabled` | No | `false` | Enable alerts and monitoring emails. |
+| `Email:DailyDigestHourEastern` | `email-daily-digest-hour-eastern` | `Email__DailyDigestHourEastern` | No | `8` | Eastern hour from 0 through 23. Use -1 to disable only the digest. |
 | `Email:RetryBaseUrl` | `email-retry-base-url` | `Email__RetryBaseUrl` | No | `https://api.barretblake.com` | HTTPS API origin for retry links. Aspire uses `https://localhost:7108`. |
 | `Email:SmtpHost` | — | `Email__SmtpHost` | Yes* | — | SMTP host. |
 | `Email:SmtpPort` | — | `Email__SmtpPort` | No | `587` | SMTP port. |
@@ -2738,7 +2813,7 @@ An email failure is logged and never causes another publish.
 
 #### Notification frequency
 
-The SMTP sender has no daily limit. Each affected run can send a new alert.
+The four-hour limit applies per named job. There is no global daily cap.
 Scheduled RSS and satellite jobs use the consolidated scheduler alert to
 avoid duplicate messages from their individual posting services.
 

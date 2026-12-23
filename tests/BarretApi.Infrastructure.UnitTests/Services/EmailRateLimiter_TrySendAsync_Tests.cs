@@ -138,6 +138,18 @@ public sealed class EmailRateLimiter_TrySendAsync_Tests
 		_sent.ShouldBe(0);
 	}
 
+	[Fact]
+	public async Task PersistsExactDeadline_GivenCredentialReminder()
+	{
+		var expiry = _now.AddDays(7);
+
+		await AzureLimiter().TrySendAsync(Key, AcceptAsync, suppressUntilUtc: expiry);
+
+		await _table.Received(1).UpdateEntityAsync(Arg.Is<TableEntity>(row => row != null
+			&& row.GetDateTimeOffset("NextAllowedUtc") == expiry), Arg.Any<ETag>(),
+			TableUpdateMode.Replace, Arg.Any<CancellationToken>());
+	}
+
 	private void ExistingWindow(DateTimeOffset expires)
 	{
 		var row = new TableEntity(Partition, Key) { ETag = new ETag("existing"), ["NextAllowedUtc"] = expires };

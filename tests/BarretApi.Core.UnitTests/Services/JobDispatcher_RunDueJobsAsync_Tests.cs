@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
@@ -281,6 +281,7 @@ public sealed class JobDispatcher_RunDueJobsAsync_Tests
         await CreateSut(new StubHandler("tip-of-day", _ => JobExecutionResult.Ok())).RunDueJobsAsync();
 
         job.IsEnabled.ShouldBeFalse();
+        job.AutoDisabled.ShouldBeTrue();
         job.RunState.ShouldBe(JobRunState.Idle);
         _recordedRuns.ShouldHaveSingleItem().Status.ShouldBe(JobRunStatus.Failed);
     }

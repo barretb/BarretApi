@@ -137,6 +137,7 @@ public sealed class JobDispatcher(
             if (triggerType == JobTriggerType.Scheduled)
             {
                 job.IsEnabled = false;
+                job.AutoDisabled = true;
                 _logger.LogError(
                     "Job {JobName} has been disabled because it is misconfigured: {Error}",
                     job.Name,

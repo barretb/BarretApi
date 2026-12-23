@@ -1,4 +1,4 @@
-using Azure;
+﻿using Azure;
 using Azure.Data.Tables;
 using Azure.Identity;
 using BarretApi.Core.Configuration;
@@ -78,6 +78,20 @@ public sealed class AzureTableJobRunRepository : IJobRunRepository
         };
 
         await _tableClient.AddEntityAsync(entity, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<JobRunRecord>> GetStartedBetweenAsync(
+        DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        var filter = TableClient.CreateQueryFilter($"StartedAtUtc ge {fromUtc} and StartedAtUtc lt {untilUtc}");
+        var runs = new List<JobRunRecord>();
+        await foreach (var row in _tableClient.QueryAsync<TableEntity>(filter, cancellationToken: cancellationToken))
+        {
+            runs.Add(MapEntityToModel(row, row.PartitionKey));
+        }
+
+        return runs;
     }
 
     public async Task<IReadOnlyList<JobRunRecord>> GetByJobAsync(

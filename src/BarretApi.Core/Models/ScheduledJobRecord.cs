@@ -1,4 +1,4 @@
-namespace BarretApi.Core.Models;
+﻿namespace BarretApi.Core.Models;
 
 /// <summary>
 /// A recurring job definition. <see cref="Name"/> is the storage row key and is unique.
@@ -12,6 +12,7 @@ public sealed class ScheduledJobRecord
     public string TimeZoneId { get; set; } = "UTC";
     public string? ArgumentsJson { get; set; }
     public bool IsEnabled { get; set; }
+    public bool AutoDisabled { get; set; }
     public DateTimeOffset? NextRunUtc { get; set; }
     public DateTimeOffset? LastRunUtc { get; set; }
     public JobRunStatus? LastRunStatus { get; set; }

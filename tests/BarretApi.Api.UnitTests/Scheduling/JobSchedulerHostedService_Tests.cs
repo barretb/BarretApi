@@ -1,4 +1,4 @@
-using BarretApi.Api.Scheduling;
+﻿using BarretApi.Api.Scheduling;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
@@ -53,7 +53,9 @@ public sealed class JobSchedulerHostedService_Tests
         return new JobSchedulerHostedService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             Options.Create(CreateOptions(enabled)),
-            NullLogger<JobSchedulerHostedService>.Instance);
+            NullLogger<JobSchedulerHostedService>.Instance,
+            new SchedulerMonitor(_jobRepository, Options.Create(CreateOptions(enabled)), TimeProvider.System,
+                Substitute.For<IEmailNotificationService>()));
     }
 
     [Fact]

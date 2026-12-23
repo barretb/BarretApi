@@ -1,4 +1,4 @@
-using BarretApi.Api.Features.Jobs;
+﻿using BarretApi.Api.Features.Jobs;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
@@ -127,11 +127,13 @@ public sealed class UpdateJobEndpoint_HandleAsync_Tests
     public async Task RecomputesNextRunFromNow_GivenAPausedJobIsEnabled()
     {
         var existing = CreateExisting(isEnabled: false);
+        existing.AutoDisabled = true;
         _jobRepository.GetByNameAsync("daily-tip", Arg.Any<CancellationToken>()).Returns(existing);
         var ep = CreateEndpoint();
 
         await ep.HandleAsync(CreateRequest(isEnabled: true), default);
 
+        existing.AutoDisabled.ShouldBeFalse();
         existing.NextRunUtc.ShouldBe(new DateTimeOffset(2026, 8, 21, 8, 0, 0, TimeSpan.Zero));
     }
 

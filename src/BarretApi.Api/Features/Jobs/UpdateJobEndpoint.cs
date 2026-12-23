@@ -1,4 +1,4 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using BarretApi.Core.Services;
 using FastEndpoints;
 
@@ -82,6 +82,7 @@ public sealed class UpdateJobEndpoint(
         job.TimeZoneId = string.IsNullOrWhiteSpace(req.TimeZoneId) ? "UTC" : req.TimeZoneId.Trim();
         job.ArgumentsJson = req.ArgumentsJson;
         job.IsEnabled = req.IsEnabled;
+        job.AutoDisabled = false;
         job.MaxRetryCount = req.MaxRetryCount;
         job.RetryBaseDelaySeconds = req.RetryBaseDelaySeconds;
         job.UpdatedAtUtc = now;

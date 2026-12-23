@@ -1,4 +1,4 @@
-using Azure;
+﻿using Azure;
 using Azure.Data.Tables;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Models;
@@ -99,6 +99,21 @@ public sealed class AzureTableJobRunRepository_Tests
         var newer = AzureTableJobRunRepository.BuildRowKey(Now, "run-new");
 
         string.CompareOrdinal(newer, older).ShouldBeLessThan(0);
+    }
+
+    [Fact]
+    public async Task GetStartedBetweenAsync_UsesHalfOpenIntervalAcrossJobs()
+    {
+        var second = CreateEntity("second", Now);
+        second.PartitionKey = "blog";
+        SetQueryResult(CreateEntity("first", Now), second);
+
+        var runs = await CreateSut().GetStartedBetweenAsync(Now, Now.AddDays(1), default);
+
+        runs.Select(r => r.JobName).ShouldBe(["daily-tip", "blog"]);
+        _tableClient.Received(1).QueryAsync<TableEntity>(
+            Arg.Is<string>(filter => filter.Contains("StartedAtUtc ge") && filter.Contains("StartedAtUtc lt")),
+            cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

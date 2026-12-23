@@ -5,6 +5,7 @@ public sealed class EmailOptions
     public const string SectionName = "Email";
 
     public bool Enabled { get; init; } = false;
+    public int DailyDigestHourEastern { get; init; } = 8;
     public string RetryBaseUrl { get; init; } = "https://api.barretblake.com";
     public required string SmtpHost { get; init; }
     public int SmtpPort { get; init; } = 587;

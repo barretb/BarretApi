@@ -1,4 +1,4 @@
-using BarretApi.Core.Configuration;
+﻿using BarretApi.Core.Configuration;
 using BarretApi.Core.Services;
 using Microsoft.Extensions.Options;
 
@@ -11,12 +11,14 @@ namespace BarretApi.Api.Scheduling;
 public sealed class JobSchedulerHostedService(
     IServiceScopeFactory scopeFactory,
     IOptions<JobSchedulerOptions> options,
-    ILogger<JobSchedulerHostedService> logger)
+    ILogger<JobSchedulerHostedService> logger,
+    SchedulerMonitor monitor)
     : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
     private readonly JobSchedulerOptions _options = options.Value;
     private readonly ILogger<JobSchedulerHostedService> _logger = logger;
+    private readonly SchedulerMonitor _monitor = monitor;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -61,6 +63,7 @@ public sealed class JobSchedulerHostedService(
             var dispatcher = scope.ServiceProvider.GetRequiredService<JobDispatcher>();
 
             var executedCount = await dispatcher.RunDueJobsAsync(cancellationToken);
+            _monitor.RecordSuccess();
 
             if (executedCount > 0)
             {
