@@ -235,6 +235,24 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 		_downloads.ReceivedCalls().Count().ShouldBe(hero is null ? 0 : 1);
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task PreviewsArchiveCardWithoutPublishing_GivenMissingOrUnreadableHero(bool missing)
+	{
+		SetFeed("article", "https://example.org/broken.jpg");
+		_downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>()).Returns(missing
+			? Task.FromException<ImageData>(new HttpRequestException("Not found"))
+			: Task.FromResult(new ImageData { Content = [1, 2], AltText = "Invalid", ContentType = "image/jpeg" }));
+
+		using var response = await _client.PostAsJsonAsync(Route + "/rss-random", new { feedUrl = Feed, dryRun = true });
+
+		var result = await ReadPreviewAsync(response);
+		result.Success.ShouldBeTrue();
+		result.ImagePreviews.ShouldNotBeNull().Single().AltText.ShouldBe("Archive title — example.org");
+		_downloads.ReceivedCalls().Count().ShouldBe(1);
+	}
+
 	[Fact]
 	public async Task HonorsPreviousPagesAndPartialSuccess_GivenLegacyArchiveHistory()
 	{

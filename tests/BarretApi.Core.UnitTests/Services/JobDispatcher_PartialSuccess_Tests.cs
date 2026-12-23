@@ -143,6 +143,7 @@ public sealed class JobDispatcher_PartialSuccess_Tests
         var handler = new StubHandler(() => JobExecutionResult.PartialSuccess(
             "Posted to bluesky. Failed on mastodon.", "mastodon: token expired"));
         var job = CreateJob(consecutiveFailureCount: 2);
+		job.LastRunStatus = JobRunStatus.Failed;
         SetDue(job);
 
         await CreateSut(handler).RunDueJobsAsync();
@@ -150,6 +151,7 @@ public sealed class JobDispatcher_PartialSuccess_Tests
         job.LastRunStatus.ShouldBe(JobRunStatus.Succeeded);
         job.LastRunError.ShouldNotBeNull();
         job.ConsecutiveFailureCount.ShouldBe(3);
+		await _emailNotificationService.DidNotReceiveWithAnyArgs().SendReportAsync(default!, default!, default, default);
     }
 
     [Fact]
@@ -169,6 +171,59 @@ public sealed class JobDispatcher_PartialSuccess_Tests
         job.ConsecutiveFailureCount.ShouldBe(2);
     }
 
+	[Fact]
+	public async Task SkipsRecovery_GivenOnlyAnAbortedRun()
+	{
+		var job = CreateJob(consecutiveFailureCount: 1);
+		job.LastRunStatus = JobRunStatus.Aborted;
+		SetDue(job);
+
+		await CreateSut(new StubHandler(() => JobExecutionResult.Ok())).RunDueJobsAsync();
+
+		job.ConsecutiveFailureCount.ShouldBe(0);
+		await _emailNotificationService.DidNotReceiveWithAnyArgs().SendReportAsync(default!, default!, default, default);
+	}
+
+	[Fact]
+	public async Task SendsOneRecoveryAfterPersistence_GivenFailedThenSuccessfulRuns()
+	{
+		var calls = 0;
+		var handler = new StubHandler(() => calls++ == 0 ? JobExecutionResult.Fail("private error") : JobExecutionResult.Ok());
+		var job = CreateJob(maxRetryCount: 0);
+		SetDue(job);
+		var dispatcher = CreateSut(handler);
+		await dispatcher.RunDueJobsAsync();
+
+		await dispatcher.RunDueJobsAsync();
+		await dispatcher.RunDueJobsAsync();
+
+		var call = _emailNotificationService.ReceivedCalls().Single(c => c.GetMethodInfo().Name == "SendReportAsync");
+		var args = call.GetArguments();
+		args[0].ShouldBe("recovery:daily-tip");
+		var report = await ((Func<CancellationToken, Task<EmailReport>>)args[1]!)(default);
+		var body = string.Join(" ", report.Sections.Single().Lines);
+		body.ShouldContain(_recordedRuns[1].RunId);
+		body.ShouldNotContain("private error");
+		handler.CallCount.ShouldBe(3);
+	}
+
+	[Fact]
+	public async Task KeepsSuccessfulRun_GivenRecoveryEmailFailure()
+	{
+		var job = CreateJob(consecutiveFailureCount: 3);
+		job.LastRunStatus = JobRunStatus.Failed;
+		SetDue(job);
+		var handler = new StubHandler(() => JobExecutionResult.Ok());
+		_emailNotificationService.SendReportAsync("recovery:daily-tip", Arg.Any<Func<CancellationToken, Task<EmailReport>>>(),
+			null, Arg.Any<CancellationToken>()).Returns(Task.FromException<EmailDeliveryStatus>(new IOException("offline")));
+
+		await CreateSut(handler).RunDueJobsAsync();
+
+		handler.CallCount.ShouldBe(1);
+		_recordedRuns.ShouldHaveSingleItem().Status.ShouldBe(JobRunStatus.Succeeded);
+		job.ConsecutiveFailureCount.ShouldBe(0);
+	}
+
     [Fact]
     public async Task StillResetsConsecutiveFailureCountAndClearsLastRunError_GivenAFullSuccessAfterAPartialOne()
     {
@@ -185,6 +240,8 @@ public sealed class JobDispatcher_PartialSuccess_Tests
         job.RunState = JobRunState.Idle;
         await sut.RunDueJobsAsync();
 
+		await _emailNotificationService.Received(1).SendReportAsync("recovery:daily-tip",
+			Arg.Any<Func<CancellationToken, Task<EmailReport>>>(), null, Arg.Any<CancellationToken>());
         job.ConsecutiveFailureCount.ShouldBe(0);
         job.LastRunError.ShouldBeNull();
         job.LastRunStatus.ShouldBe(JobRunStatus.Succeeded);

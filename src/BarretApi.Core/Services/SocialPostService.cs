@@ -429,7 +429,26 @@ public sealed class SocialPostService(
 		var downloaded = plan.Images.Count - plan.Post.Images.Count;
 		foreach (var url in plan.Post.ImageUrls.Skip(downloaded))
 		{
-			plan.Images.Add(await _imageDownloadService.DownloadAsync(url, ct));
+			plan.Images.Add(await ResolveImageAsync(url, ct));
+		}
+	}
+
+	private async Task<ImageData> ResolveImageAsync(ImageUrl url, CancellationToken ct)
+	{
+		try
+		{
+			var image = await _imageDownloadService.DownloadAsync(url, ct);
+			if (url.GenerateFallback is not null)
+			{
+				// Catch invalid image data before one platform can publish different media.
+				_imageResizer.GetDimensions(image.Content);
+			}
+			return image;
+		}
+		catch (Exception ex) when (url.GenerateFallback is not null && !ct.IsCancellationRequested)
+		{
+			_logger.LogWarning("RSS hero image unavailable ({Reason}). Generating a social card.", ex.GetType().Name);
+			return url.GenerateFallback();
 		}
 	}
 

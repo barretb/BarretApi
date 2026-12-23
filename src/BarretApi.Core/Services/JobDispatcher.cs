@@ -223,6 +223,8 @@ public sealed class JobDispatcher(
 
         stopwatch.Stop();
 
+		var previousFailures = job.ConsecutiveFailureCount;
+		var previouslyFailed = previousFailures > 0 && job.LastRunStatus is JobRunStatus.Failed or JobRunStatus.Succeeded;
         var status = result!.Success ? JobRunStatus.Succeeded : JobRunStatus.Failed;
         try
         {
@@ -234,7 +236,7 @@ public sealed class JobDispatcher(
                 result.ErrorMessage,
                 stopwatch,
                 cancellationToken,
-                isPartialSuccess: result.IsPartialSuccess);
+				isPartialSuccess: result.IsPartialSuccess || failures?.Any == true);
         }
         finally
         {
@@ -245,8 +247,37 @@ public sealed class JobDispatcher(
             }
         }
 
+		if (previouslyFailed && job.ConsecutiveFailureCount == 0 && !cancellationToken.IsCancellationRequested)
+		{
+			await NotifyRecoveryAsync(job, run, previousFailures, cancellationToken);
+		}
+
         return run;
     }
+
+	private async Task NotifyRecoveryAsync(ScheduledJobRecord job, JobRunRecord run, int previousFailures, CancellationToken ct)
+	{
+		if (_emailNotificationService is null)
+		{
+			return;
+		}
+
+		var report = new EmailReport($"BarretApi — job recovered — {job.Name}",
+			[new ReportSection(job.DisplayName, [
+				$"The {run.TriggerType.ToString().ToLowerInvariant()} run completed successfully at {run.CompletedAtUtc:yyyy-MM-dd HH:mm} UTC.",
+				$"Previous consecutive unsuccessful runs · {previousFailures}",
+				$"Run ID · {run.RunId}",
+				"This confirms the latest run succeeded. Check posting history for older deliveries that may still need attention."
+			])]);
+		try
+		{
+			await _emailNotificationService.SendReportAsync($"recovery:{job.Name}", _ => Task.FromResult(report), null, ct);
+		}
+		catch (Exception ex)
+		{
+			_logger.LogError(ex, "Failed to send a recovery notification for job {JobName}.", job.Name);
+		}
+	}
 
     private sealed class PublicationClaimLostException : Exception;
 

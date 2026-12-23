@@ -94,6 +94,14 @@ dotnet test --solution BarretApi.slnx -c Release --no-build
 
 Swagger UI is available in development at the root URL when running the API.
 
+### Dependency updates
+
+[Dependabot](.github/dependabot.yml) checks NuGet packages and GitHub Actions
+on Mondays at 8 AM Eastern. It groups minor and patch updates into one pull
+request per ecosystem and proposes major updates separately. Review and
+test the changes before merging. The configuration does not enable
+automatic merging.
+
 ## Authentication
 
 Authenticated API requests use the `X-Api-Key` header. The key is
@@ -927,10 +935,16 @@ Returned when at least one due post was attempted and no attempts succeeded.
 
 ### POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion
 
-New posts, reminders and random archive posts use the RSS hero image when
-the feed supplies an HTTP or HTTPS image URL. Without one, the API generates
-a social card from the article title and domain. An existing URL that fails
-to download follows the usual failure and retry path.
+New posts, reminders and random archive posts prefer the RSS hero image.
+If the URL is missing, the download fails, or the image header is unreadable,
+the API generates a social card from the article title and domain. This also
+covers oversized downloads and unsupported content types. All platforms
+and automatic retries share the same replacement image. If both the download
+and card generation fail, the usual failure and retry rules apply.
+
+Use `dryRun: true` on [rss-random](#post-apisocial-postsrss-random--post-random-rss-entry)
+to preview the selected image without publishing. Images attached directly
+to non-RSS posts keep their existing validation and failure behavior.
 
 Reads the configured RSS feed, posts newly published entries first, then posts any eligible reminder entries. Tracks which entries have been posted using Azure Table Storage to avoid duplicates. Initial posts contain the entry title and URL. Reminder posts are prefixed with *"In case you missed it earlier..."* followed by a blank line before the entry title and URL.
 
@@ -2670,6 +2684,7 @@ Imported table rows can use either API-created Pascal-case fields (`Category`, `
 | Config Key | Aspire Parameter | Environment Variable | Required | Default | Description |
 |---|---|---|---|---|---|
 | `TipOfDay:RepostCooldownDays` | `tip-of-day-repost-cooldown-days` | `TipOfDay__RepostCooldownDays` | No | `180` | Minimum days before a previously posted tip can be selected again. |
+| `TipOfDay:InventoryWarningThreshold` | `tip-of-day-inventory-warning-threshold` | `TipOfDay__InventoryWarningThreshold` | No | `7` | Warn at or below this many eligible tips per active category. Use 0 for empty categories only or -1 to disable. |
 | `TipOfDay:TableStorage:ConnectionString` | — | `TipOfDay__TableStorage__ConnectionString` | No* | — | Azure Table Storage connection string. Hardcoded to Azurite in AppHost. |
 | `TipOfDay:TableStorage:AccountEndpoint` | — | `TipOfDay__TableStorage__AccountEndpoint` | No* | — | Azure Table Storage account endpoint. Use with managed identity. |
 | `TipOfDay:TableStorage:TableName` | `tip-of-day-table-storage-table-name` | `TipOfDay__TableStorage__TableName` | No | `tipofthedaytips` | Table name for tip records. |
@@ -2730,9 +2745,22 @@ layout without publishing a post.
 #### Monitoring emails
 
 With both the [scheduler](#job-scheduler-configuration) and email enabled,
-three independent checks run at startup and every five minutes. They use the
-existing email recipient and do not publish content.
+the API checks LinkedIn, scheduler health and digest timing at startup
+and every five minutes. It checks tip inventory at startup and hourly.
+The checks use the existing email recipient and do not publish content.
 
+- **Tip inventory** sends at most one warning per category every 24 hours
+  when seven or fewer tips are eligible by default. The count includes
+  unused tips and tips past the configured cooldown. Only enabled
+  `tip-of-day` jobs are checked. Jobs sharing a category share the warning.
+  To replenish a category, use [Add Tip of the Day](#post-apisocial-poststips--add-tip-of-the-day).
+- **Job recovery** sends an email when a failed or partially successful
+  job next completes successfully with no unresolved platform failures.
+  Scheduled and manual runs both count. The message includes the run ID,
+  completion time and previous failure count. It confirms that the job
+  ran successfully, even if there was no new content. Check posting
+  history for any older missed deliveries. Recovery notifications have
+  a separate four-hour limit per job.
 - **LinkedIn** sends a reminder when the stored authorization has at most
   seven days remaining and another in the last 24 hours. Only the most
   urgent window applies on startup. A later refresh token expiry counts

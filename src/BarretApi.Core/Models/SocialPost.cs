@@ -27,4 +27,7 @@ public sealed class ImageUrl
 	// Only application code can opt into a larger source image before per-platform resizing.
 	[System.Text.Json.Serialization.JsonIgnore]
 	public int MaxDownloadBytes { get; internal init; } = 1_048_576;
+
+	// Only RSS posts supply a replacement for an unavailable hero image.
+	internal Func<ImageData>? GenerateFallback { get; init; }
 }

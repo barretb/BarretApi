@@ -257,6 +257,40 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 	}
 
 	[Fact]
+	public async Task ReusesOneCardAcrossPlatformsAndRetries_GivenBrokenRssHero()
+	{
+		_feed.ReadEntriesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([Entry("news")]);
+		_downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException());
+		SetResults(_mastodon, "RATE_LIMITED", null);
+
+		await FeedDispatcher().RunDueJobsAsync();
+
+		_cards.ReceivedCalls().Count().ShouldBe(1);
+		await _downloads.ReceivedWithAnyArgs(1).DownloadAsync(default!, default);
+		await _blue.Received(1).UploadImageAsync(Arg.Is<ImageData>(i => i != null && i.AltText == "Fallback"), Arg.Any<CancellationToken>());
+		await _mastodon.Received(2).UploadImageAsync(Arg.Is<ImageData>(i => i != null && i.AltText == "Fallback"), Arg.Any<CancellationToken>());
+		_history.Select(h => h.ImageCount).ShouldBe([1, 1]);
+		_job.ConsecutiveFailureCount.ShouldBe(0);
+		_messages.ShouldBeEmpty();
+	}
+
+	[Fact]
+	public async Task KeepsImageFailure_GivenBrokenHeroAndUnavailableCardGenerator()
+	{
+		_job.MaxRetryCount = 0;
+		_feed.ReadEntriesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([Entry("news")]);
+		_downloads.DownloadAsync(Arg.Any<ImageUrl>(), Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException());
+		_cards.Generate(Arg.Any<SocialCardCommand>()).Throws(new InvalidOperationException("render failed"));
+
+		await FeedDispatcher().RunDueJobsAsync();
+
+		_job.LastRunStatus.ShouldBe(JobRunStatus.Failed);
+		_history.Single().Results.ShouldAllBe(r => r.ErrorCode == "IMAGE_DOWNLOAD_FAILED");
+		await _blue.DidNotReceiveWithAnyArgs().PostAsync(default!, default!, default);
+		await _mastodon.DidNotReceiveWithAnyArgs().PostAsync(default!, default!, default);
+	}
+
+	[Fact]
 	public async Task UsesFallbackOnlyForMissingHeroes_GivenMixedFeed()
 	{
 		var missing = new BlogFeedEntry

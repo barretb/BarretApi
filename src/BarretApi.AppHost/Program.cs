@@ -25,6 +25,7 @@ var scheduledSocialPostTableStorageTableName = builder.AddParameter("scheduled-s
 var scheduledSocialPostTableStoragePartitionKey = builder.AddParameter("scheduled-social-post-table-storage-partition-key");
 var scheduledSocialPostBlobStorageContainerName = builder.AddParameter("scheduled-social-post-blob-storage-container-name");
 var tipOfDayRepostCooldownDays = builder.AddParameter("tip-of-day-repost-cooldown-days");
+var tipInventoryThreshold = builder.AddParameter("tip-of-day-inventory-warning-threshold");
 var tipOfDayTableStorageTableName = builder.AddParameter("tip-of-day-table-storage-table-name");
 var tipOfDayTableStoragePartitionKey = builder.AddParameter("tip-of-day-table-storage-partition-key");
 var gitHubClientId = builder.AddParameter("github-client-id", secret: true);
@@ -90,6 +91,7 @@ builder.AddDotnetProject("api", "../BarretApi.Api/BarretApi.Api.csproj")
 	.WithEnvironment("ScheduledSocialPost__BlobStorage__ConnectionString", azuriteConnectionString)
 	.WithEnvironment("ScheduledSocialPost__BlobStorage__ContainerName", scheduledSocialPostBlobStorageContainerName)
 	.WithEnvironment("TipOfDay__RepostCooldownDays", tipOfDayRepostCooldownDays)
+	.WithEnvironment("TipOfDay__InventoryWarningThreshold", tipInventoryThreshold)
 	.WithEnvironment("TipOfDay__TableStorage__ConnectionString", azuriteConnectionString)
 	.WithEnvironment("TipOfDay__TableStorage__TableName", tipOfDayTableStorageTableName)
 	.WithEnvironment("TipOfDay__TableStorage__PartitionKey", tipOfDayTableStoragePartitionKey)

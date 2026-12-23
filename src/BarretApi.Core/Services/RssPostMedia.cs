@@ -10,20 +10,23 @@ internal sealed record RssPostMedia(IReadOnlyList<ImageData> Images, IReadOnlyLi
 	public static RssPostMedia Create(string title, string url, string? hero, string label,
 		ISocialCardGenerator? cards, ILogger logger)
 	{
+		Func<ImageData>? generate = null;
+		if (cards is not null && Uri.TryCreate(url, UriKind.Absolute, out var article) && !string.IsNullOrWhiteSpace(article.Host))
+		{
+			var headline = string.IsNullOrWhiteSpace(title) ? url : title;
+			generate = () => cards.Generate(new SocialCardCommand(Clip(headline, SocialCardCommand.TextLimit),
+				Attribution: Clip(article.Host, SocialCardCommand.AttributionLimit), Label: label));
+		}
 		if (Uri.TryCreate(hero, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
 		{
-			return new([], [new ImageUrl { Url = uri.ToString(), AltText = "blog post hero image" }]);
-		}
-		if (cards is null || !Uri.TryCreate(url, UriKind.Absolute, out var article) || string.IsNullOrWhiteSpace(article.Host))
-		{
-			return new([], []);
+			return new([], [new ImageUrl
+			{
+				Url = uri.ToString(), AltText = "blog post hero image", GenerateFallback = generate
+			}]);
 		}
 		try
 		{
-			var headline = string.IsNullOrWhiteSpace(title) ? url : title;
-			var command = new SocialCardCommand(Clip(headline, SocialCardCommand.TextLimit),
-				Attribution: Clip(article.Host, SocialCardCommand.AttributionLimit), Label: label);
-			return new([cards.Generate(command)], []);
+			return new(generate is null ? [] : [generate()], []);
 		}
 		catch (Exception ex)
 		{

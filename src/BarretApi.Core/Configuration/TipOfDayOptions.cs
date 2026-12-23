@@ -1,4 +1,4 @@
-namespace BarretApi.Core.Configuration;
+﻿namespace BarretApi.Core.Configuration;
 
 public sealed class TipOfDayOptions
 {
@@ -6,9 +6,15 @@ public sealed class TipOfDayOptions
 
 	public TipOfDayTableStorageOptions TableStorage { get; init; } = new();
 	public int RepostCooldownDays { get; init; } = 180;
+	public int InventoryWarningThreshold { get; init; } = 7;
 
 	public string? Validate()
 	{
+		if (InventoryWarningThreshold < -1)
+		{
+			return "TipOfDay:InventoryWarningThreshold must be -1 or greater.";
+		}
+
 		if (RepostCooldownDays <= 0)
 		{
 			return "TipOfDay:RepostCooldownDays must be greater than zero.";

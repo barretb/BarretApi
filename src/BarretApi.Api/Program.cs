@@ -166,6 +166,7 @@ builder.Services.AddSingleton<JobDispatcher>();
 builder.Services.AddSingleton<BuiltInJobSeeder>();
 builder.Services.AddSingleton<SchedulerMonitor>();
 builder.Services.AddSingleton<LinkedInExpiryMonitor>();
+builder.Services.AddSingleton<TipInventoryMonitor>();
 builder.Services.AddSingleton<ActivityDigest>();
 builder.Services.AddHealthChecks().AddCheck<SchedulerHealthCheck>("scheduler");
 builder.Services.AddHostedService<JobSchedulerHostedService>();
