@@ -18,6 +18,7 @@ for long posts and automated blog promotion from an RSS feed.
   - [Test failure notification email](#test-failure-notification-email)
   - [Scheduled Post Management](#scheduled-post-management)
   - [POST /api/social-posts/scheduled/process — Process Due Scheduled Posts](#post-apisocial-postsscheduledprocess--process-due-scheduled-posts)
+  - [GitHub release announcements](#github-release-announcements)
   - [POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion](#post-apisocial-postsrss-promotion--trigger-rss-blog-promotion)
   - [POST /api/social-posts/rss-random — Post Random RSS Entry](#post-apisocial-postsrss-random--post-random-rss-entry)
   - [POST /api/social-posts/tips — Add Tip of the Day](#post-apisocial-poststips--add-tip-of-the-day)
@@ -610,7 +611,7 @@ results still show which other platforms succeeded.
 | `pageSize`, `continuationToken` | Default 25, range 1–100. |
 
 Sources include `post`, `upload`, `thread`, `rss-promotion`, `rss-reminder`,
-`rss-random`, `tip-of-day`, `nasa-apod`, `satellite`, and `signboard`. Repeat
+`rss-random`, `github-release`, `tip-of-day`, `nasa-apod`, `satellite`, and `signboard`. Repeat
 the same filters with each returned `continuationToken` until it is null.
 
 Thread results include individual `segments`. Scheduled retries have the same
@@ -930,6 +931,122 @@ Returned when at least one due post was attempted and no attempts succeeded.
 | **400** | Request validation failed. |
 | **401** | Missing or invalid `X-Api-Key`. |
 | **502** | Due posts were attempted and all attempts failed. |
+
+---
+
+### GitHub release announcements
+
+Preview a public release, publish a selected version, or monitor a repository
+from a recurring job. BarretApi uses the public [GitHub releases API](https://docs.github.com/en/rest/releases/releases#list-releases)
+without sending your OAuth token. No repository sync or additional secrets
+are required. GitHub's unauthenticated rate limits apply across repositories.
+
+#### Preview a release
+
+```http
+POST /api/social-posts/github-release
+X-Api-Key: <your-api-key>
+Content-Type: application/json
+
+{
+  "repository": "microsoft/aspire",
+  "platforms": ["bluesky", "mastodon"],
+  "dryRun": true
+}
+```
+
+The endpoint defaults to a preview of the newest eligible release by
+publication time. It considers the first 100 releases returned by GitHub.
+Drafts, unpublished releases and tags without a release are excluded.
+A preview neither claims the release nor writes publishing history.
+
+| Field | Behavior |
+|---|---|
+| `repository` | Required public GitHub repository in `owner/repo` form. |
+| `releaseId` | Positive GitHub release ID. Required to publish directly. Omit for recurring jobs. |
+| `dryRun` | Defaults to true on the endpoint and false for a configured job. |
+| `includePrereleases` | Defaults to false. Set true to consider prereleases as well as stable releases. |
+| `includeCard` | Defaults to true. Generates a 1200 × 630 branded card with the release name, tag and repository. |
+| `platforms` | Array of `bluesky`, `mastodon` or `linkedin`. Omit or pass an empty array for all configured platforms. |
+| `template` | Optional text up to 1,000 characters. Include `{url}`. Other placeholders are `{repository}`, `{tag}`, `{name}`, `{type}` and `{summary}`. |
+
+The default post includes the release type, repository, tag, a short
+summary and the release URL. The summary takes up to two lines from the
+notes, skips headings and fenced code, removes common Markdown formatting
+and limits the excerpt to 160 characters. The release name is the fallback.
+
+A shortened example response follows. Each entry in `results` also contains
+the platform-specific text and any image previews or delivery receipts.
+
+```json
+{
+  "status": "Preview",
+  "dryRun": true,
+  "repository": "example/project",
+  "releaseId": 42,
+  "tag": "v2.0",
+  "name": "New dashboard",
+  "url": "https://github.com/example/project/releases/tag/v2.0",
+  "publishedAtUtc": "2026-12-23T12:00:00Z",
+  "prerelease": false,
+  "text": "GitHub release · example/project v2.0\n\nAdds a dashboard\n\nhttps://github.com/example/project/releases/tag/v2.0",
+  "results": [{ "platform": "bluesky", "success": true }]
+}
+```
+
+#### Announce a selected version
+
+Repeat the same request with the preview's numeric `releaseId`, the same
+options and `dryRun` set to false. GitHub metadata is read again, so edits
+to that release can change the text. A newer release cannot replace it.
+
+```json
+{
+  "repository": "example/project",
+  "releaseId": 42,
+  "platforms": ["bluesky"],
+  "dryRun": false
+}
+```
+
+HTTP 200 indicates a preview or successful delivery. Inspect each preview
+result for platform errors. HTTP 207 indicates partial delivery, 400 invalid
+input, 404 no matching public release, 409 a prior claim, 422 unavailable
+targets or a repository rename and 502 a provider failure. Use the current
+owner and repository name after a transfer. GitHub access and rate-limit errors
+can return 403 or 429.
+
+#### Schedule release checks
+
+Create one [scheduler job](docs/JOB_SCHEDULER.md) per repository with
+`POST /api/jobs` and your API key. This example checks hourly at minute 20.
+Replace the repository and set `isEnabled` to true to start publishing.
+
+```json
+{
+  "name": "project-releases",
+  "displayName": "Project releases",
+  "jobType": "github-release",
+  "cronExpression": "20 * * * *",
+  "timeZoneId": "America/New_York",
+  "isEnabled": false,
+  "argumentsJson": "{\"repository\":\"example/project\",\"platforms\":[\"bluesky\",\"mastodon\"],\"template\":\"{repository} {tag} is out! {summary} {url}\"}"
+}
+```
+
+Jobs consider releases published from the job creation time onward, including
+time spent paused. Each run handles the oldest eligible unclaimed release.
+A manual job run can publish even when the job is paused. Set `dryRun` to
+true inside `argumentsJson` for a preview-only job.
+
+Before contacting social platforms, the API inserts a repository and release
+ID claim in the `githubreleaseclaims` table in the scheduled post storage
+account. Direct and scheduled sends share this claim across all platforms.
+The claim remains after failures, timeouts or interrupted runs to prevent
+duplicate delivery. Check `GET /api/social-posts/history?source=github-release`
+and [retry failed platforms from history](#manual-retries-from-history).
+If a run was interrupted before history was written, verify the destination
+accounts before taking any manual action.
 
 ---
 

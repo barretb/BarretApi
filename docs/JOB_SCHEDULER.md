@@ -494,6 +494,7 @@ X-Api-Key: YOUR_API_KEY
 ```json
 {
   "jobTypes": [
+    "github-release",
     "nasa-apod",
     "process-scheduled-posts",
     "purge-job-runs",
@@ -522,6 +523,7 @@ The list is sorted alphabetically, not by registration order.
 
 | `jobType` | Wraps | Arguments |
 |---|---|---|
+| `github-release` | `GitHubReleaseService` | `{"repository":"example/project","includePrereleases":false,"includeCard":true,"platforms":["bluesky"],"dryRun":true}` — [release selection, templates and delivery claims](../README.md#github-release-announcements). |
 | `process-scheduled-posts` | `IScheduledSocialPostProcessor` | `{"maxCount":100}` |
 | `rss-promotion` | `IBlogPromotionOrchestrator` | `{"feedUrl":"https://example.com/feed.xml","header":"Check this out!","recentDaysWindow":7}` |
 | `rss-random` | `RssRandomPostService` | `{"feedUrl":"https://example.com/feed.xml","platforms":["bluesky"],"excludeTags":["draft"],"maxAgeDays":90,"header":"ICYMI"}` |

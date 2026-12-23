@@ -1,4 +1,4 @@
-using BarretApi.Api.Features.Jobs;
+﻿using BarretApi.Api.Features.Jobs;
 using Shouldly;
 
 namespace BarretApi.Api.UnitTests.Features.Jobs;
@@ -20,6 +20,22 @@ public sealed class SaveJobValidator_Tests
             MaxRetryCount = 2,
             RetryBaseDelaySeconds = 30
         };
+
+	[Theory]
+	[InlineData(null, false)]
+	[InlineData("""{"repository":"example/demo","dryRun":true}""", true)]
+	[InlineData("""{"repository":"example/demo","releaseId":42}""", false)]
+	[InlineData("""{"repository":"example/demo","platforms":"bluesky"}""", false)]
+	[InlineData("""{"repository":"../demo"}""", false)]
+	[InlineData("""{"repository":"example/demo","dryRum":true}""", false)]
+	public void ChecksReleaseArguments_GivenMonitoringJob(string? json, bool valid)
+	{
+		var request = CreateValid();
+		request.JobType = "github-release";
+		request.ArgumentsJson = json;
+
+		_sut.Validate(request).IsValid.ShouldBe(valid);
+	}
 
     [Fact]
     public void Passes_GivenAValidRequest()

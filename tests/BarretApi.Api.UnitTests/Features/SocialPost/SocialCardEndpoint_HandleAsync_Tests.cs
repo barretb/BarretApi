@@ -26,6 +26,8 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 	private readonly ISocialPlatformClient _platform = Substitute.For<ISocialPlatformClient>();
 	private readonly IImageDownloadService _downloads = Substitute.For<IImageDownloadService>();
 	private readonly IBlogFeedReader _feed = Substitute.For<IBlogFeedReader>();
+	private readonly IGitHubReleaseReader _releases = Substitute.For<IGitHubReleaseReader>();
+	private readonly IGitHubReleaseClaims _claims = Substitute.For<IGitHubReleaseClaims>();
 	private readonly IPostHistoryRepository _history = Substitute.For<IPostHistoryRepository>();
 	private readonly IScheduledSocialPostRepository _scheduled = Substitute.For<IScheduledSocialPostRepository>();
 	private readonly IScheduledPostImageStore _store = Substitute.For<IScheduledPostImageStore>();
@@ -55,6 +57,9 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 		builder.Services.AddSingleton(_platform);
 		builder.Services.AddSingleton(_downloads);
 		builder.Services.AddSingleton(_feed);
+		builder.Services.AddSingleton(_releases);
+		builder.Services.AddSingleton(_claims);
+		builder.Services.AddSingleton<GitHubReleaseService>();
 		builder.Services.AddSingleton(_history);
 		builder.Services.AddSingleton(_scheduled);
 		builder.Services.AddSingleton(_store);
@@ -78,7 +83,8 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 			options.Assemblies = [typeof(SocialCardEndpoint).Assembly];
 			options.Filter = type => type == typeof(SocialCardEndpoint)
 				|| type == typeof(CreateSocialPostEndpoint) || type == typeof(CreateSocialPostUploadEndpoint)
-				|| type == typeof(RssRandomPostEndpoint) || type.Name.EndsWith("Validator", StringComparison.Ordinal);
+				|| type == typeof(RssRandomPostEndpoint) || type == typeof(GitHubReleaseEndpoint)
+				|| type.Name.EndsWith("Validator", StringComparison.Ordinal);
 		});
 		_app = builder.Build();
 		_app.UseAuthentication();
@@ -303,6 +309,137 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 		using var expired = await _client.PostAsJsonAsync(Route + "/rss-random", new { feedUrl = Feed, dryRun = true });
 		expired.StatusCode.ShouldBe(HttpStatusCode.OK);
 		_records.Count.ShouldBe(1);
+	}
+
+	private const string ReleaseRoute = Route + "/github-release";
+	private const string Repo = "example/project";
+
+	private void SetReleases()
+	{
+		var current = new GitHubRelease(42, "v2", "New version",
+			"## What's changed\n* [Fix login](https://example.org) by @user in https://example.org/pull/1\n- Support **Linux**\n- Third item",
+			"https://github.com/example/project/releases/tag/v2", _clock.GetUtcNow(), false);
+		_releases.GetPublishedAsync(Repo, Arg.Any<CancellationToken>()).Returns([
+			current with { Id = 43, Tag = "v3-beta", Prerelease = true, PublishedAtUtc = current.PublishedAtUtc.AddHours(1) },
+			current with { Id = 41, Tag = "v1", PublishedAtUtc = current.PublishedAtUtc.AddDays(-1) }, current
+		]);
+	}
+
+	[Fact]
+	public async Task PreviewsNewestStableReleaseAndCard_GivenOnlyRepository()
+	{
+		SetReleases();
+
+		using var response = await _client.PostAsJsonAsync(ReleaseRoute, new { repository = Repo });
+
+		response.StatusCode.ShouldBe(HttpStatusCode.OK);
+		var preview = (await response.Content.ReadFromJsonAsync<GitHubReleaseResponse>()).ShouldNotBeNull();
+		preview.DryRun.ShouldBeTrue();
+		preview.ReleaseId.ShouldBe(42);
+		preview.Text.ShouldNotBeNull();
+		preview.Text.ShouldContain("Fix login · Support Linux");
+		preview.Text.ShouldNotContain("@user");
+		preview.Text.ShouldNotContain("Third item");
+		preview.Text.ShouldEndWith(preview.Url!);
+		preview.Results.Single().ImagePreviews!.Single().AltText.ShouldContain("New version");
+		_claims.ReceivedCalls().ShouldBeEmpty();
+		AssertNoPublication();
+	}
+
+	[Fact]
+	public async Task AvoidsRepeatingVersionOnCard_GivenReleaseTitleWithVersion()
+	{
+		_releases.GetPublishedAsync(Repo, Arg.Any<CancellationToken>()).Returns([
+			new GitHubRelease(12, "v17.0.2", "Project 17.0.2", "<!--\ninternal comment\n-->\n## Release\nAdded support",
+				"https://github.com/example/project/releases/tag/v17.0.2", _clock.GetUtcNow(), false)
+		]);
+
+		using var response = await _client.PostAsJsonAsync(ReleaseRoute, new { repository = Repo });
+
+		var preview = (await response.Content.ReadFromJsonAsync<GitHubReleaseResponse>()).ShouldNotBeNull();
+		preview.Results.Single().ImagePreviews!.Single().AltText.ShouldBe("Project 17.0.2 — example/project");
+		preview.Text!.ShouldNotContain("internal comment");
+		AssertNoPublication();
+	}
+
+	[Fact]
+	public async Task SupportsCustomTextWithoutImages_GivenPrereleasePreview()
+	{
+		SetReleases();
+
+		using var response = await _client.PostAsJsonAsync(ReleaseRoute, new
+		{
+			repository = Repo, includePrereleases = true, includeCard = false, template = "{type} {tag} for {repository} {url}"
+		});
+
+		var result = (await response.Content.ReadFromJsonAsync<GitHubReleaseResponse>()).ShouldNotBeNull();
+		result.ReleaseId.ShouldBe(43);
+		result.Text.ShouldStartWith("GitHub prerelease v3-beta for example/project");
+		(result.Results.Single().ImagePreviews ?? []).ShouldBeEmpty();
+		AssertNoPublication();
+	}
+
+	[Fact]
+	public async Task PublishesOnlySelectedIdOnce_GivenRepeatedSubmission()
+	{
+		SetReleases();
+		_claims.TryClaimAsync(Repo, 41, Arg.Any<CancellationToken>()).Returns(true, false);
+		var request = new { repository = Repo, releaseId = 41, dryRun = false, platforms = new[] { "bluesky" } };
+
+		using var first = await _client.PostAsJsonAsync(ReleaseRoute, request);
+		using var repeat = await _client.PostAsJsonAsync(ReleaseRoute, request);
+
+		first.StatusCode.ShouldBe(HttpStatusCode.OK);
+		repeat.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+		var record = _records.ShouldHaveSingleItem();
+		record.Source.ShouldBe("github-release");
+		record.Text.ShouldContain("v1");
+		record.ImageCount.ShouldBe(1);
+		await _platform.ReceivedWithAnyArgs(1).PostAsync(default!, default!, default);
+	}
+
+	[Theory]
+	[InlineData("""{"repository":"example/project","dryRun":false}""")]
+	[InlineData("""{"repository":"example/.."}""")]
+	[InlineData("""{"repository":"https://example.org"}""")]
+	[InlineData("""{"repository":"example/project","platforms":["unknown"]}""")]
+	[InlineData("""{"repository":"example/project","template":"{oops} {url}"}""")]
+	[InlineData("""{"repository":"example/project","template":"Missing link"}""")]
+	public async Task RejectsInvalidReleaseRequestBeforeFetching_GivenBadInput(string body)
+	{
+		using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+
+		using var response = await _client.PostAsync(ReleaseRoute, content);
+
+		response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+		_releases.ReceivedCalls().ShouldBeEmpty();
+		_claims.ReceivedCalls().ShouldBeEmpty();
+		AssertNoPublication();
+	}
+
+	[Theory]
+	[InlineData(43)]
+	[InlineData(999)]
+	public async Task AvoidsSubstitutingAnotherRelease_GivenExcludedOrMissingId(int id)
+	{
+		SetReleases();
+
+		using var response = await _client.PostAsJsonAsync(ReleaseRoute, new { repository = Repo, releaseId = id, dryRun = false });
+
+		response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+		_claims.ReceivedCalls().ShouldBeEmpty();
+		AssertNoPublication();
+	}
+
+	[Fact]
+	public async Task RequiresApiKey_GivenReleasePreview()
+	{
+		_client.DefaultRequestHeaders.Remove(ApiKeyAuthHandler.HeaderName);
+
+		using var response = await _client.PostAsJsonAsync(ReleaseRoute, new { repository = Repo });
+
+		response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+		_releases.ReceivedCalls().ShouldBeEmpty();
 	}
 
 	private void SetFeed(string path, string? hero = null)

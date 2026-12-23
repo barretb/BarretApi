@@ -593,6 +593,67 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		await _mastodon.ReceivedWithAnyArgs(3).PostAsync(default!, default!, default);
 	}
 
+	[Fact]
+	public async Task ClaimsOnlyNewStableReleasesAndReusesContent_GivenRepeatedPollsAndRetries()
+	{
+		var reader = Substitute.For<IGitHubReleaseReader>();
+		var claims = Substitute.For<IGitHubReleaseClaims>();
+		var ids = new HashSet<long>();
+		const string Repo = "example/demo";
+		_job.CreatedAtUtc = DateTimeOffset.UtcNow.AddDays(-4);
+		_job.JobType = "github-release";
+		_job.ArgumentsJson = """{"repository":"example/demo"}""";
+		GitHubRelease Release(int id)
+		{
+			return new GitHubRelease(id, $"v{id}", null, "New feature", $"https://github.com/{Repo}/releases/tag/v{id}",
+				_job.CreatedAtUtc.AddDays(id - 2), id == 5);
+		}
+		reader.GetPublishedAsync(Repo, Arg.Any<CancellationToken>()).Returns([Release(5), Release(4), Release(3), Release(1)]);
+		claims.GetClaimedAsync(Repo, Arg.Any<CancellationToken>()).Returns(ids);
+		claims.TryClaimAsync(Repo, Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(call => ids.Add(call.Arg<long>()));
+		SetResults(_mastodon, "RATE_LIMITED", null, null);
+		var dispatcher = Dispatcher(new GitHubReleaseJobHandler(new GitHubReleaseService(reader, claims, _service, _cards)));
+
+		await dispatcher.RunDueJobsAsync();
+		ids.Single().ShouldBe(3);
+		await dispatcher.RunDueJobsAsync();
+		await dispatcher.RunDueJobsAsync();
+
+		ids.Order().ShouldBe([3L, 4L]);
+		_history.Select(p => p.Source).Distinct().Single().ShouldBe("github-release");
+		_history.Select(p => p.Job!.Attempt).ShouldBe([1, 2, 1]);
+		_history[0].Text.ShouldBe(_history[1].Text);
+		_history[2].Text.ShouldContain("v4");
+		await _blue.ReceivedWithAnyArgs(2).PostAsync(default!, default!, default);
+		await _mastodon.ReceivedWithAnyArgs(3).PostAsync(default!, default!, default);
+		_cards.ReceivedCalls().Count().ShouldBe(2);
+		_messages.ShouldBeEmpty();
+	}
+
+	[Fact]
+	public async Task KeepsReleaseClaimAndNotifies_GivenUnresolvedPlatform()
+	{
+		var reader = Substitute.For<IGitHubReleaseReader>();
+		var claims = Substitute.For<IGitHubReleaseClaims>();
+		_job.CreatedAtUtc = DateTimeOffset.UtcNow.AddDays(-1);
+		_job.JobType = "github-release";
+		_job.ArgumentsJson = """{"repository":"example/demo","platforms":["mastodon"]}""";
+		reader.GetPublishedAsync("example/demo", Arg.Any<CancellationToken>()).Returns([
+			new GitHubRelease(1, "v1", null, null, "https://github.com/example/demo/releases/tag/v1", DateTimeOffset.UtcNow, false)
+		]);
+		claims.GetClaimedAsync("example/demo", Arg.Any<CancellationToken>()).Returns(new HashSet<long>());
+		claims.TryClaimAsync("example/demo", 1, Arg.Any<CancellationToken>()).Returns(true, false);
+		SetResults(_mastodon, "RATE_LIMITED");
+		var dispatcher = Dispatcher(new GitHubReleaseJobHandler(new GitHubReleaseService(reader, claims, _service, _cards)));
+
+		await dispatcher.RunDueJobsAsync();
+		await dispatcher.RunDueJobsAsync();
+
+		_messages.Single().ShouldContain(_history.Last().Id);
+		await _blue.DidNotReceiveWithAnyArgs().PostAsync(default!, default!, default);
+		await _mastodon.ReceivedWithAnyArgs(3).PostAsync(default!, default!, default);
+	}
+
 	private JobDispatcher Dispatcher(IScheduledJobHandler? handler = null)
 	{
 		var service = new TipOfDayService(_tips, _service, Options.Create(new TipOfDayOptions()), NullLogger<TipOfDayService>.Instance);

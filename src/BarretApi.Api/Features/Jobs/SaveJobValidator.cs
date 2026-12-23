@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using BarretApi.Core.Services.Jobs;
 using FastEndpoints;
 using FluentValidation;
@@ -42,6 +42,14 @@ public sealed partial class SaveJobValidator : Validator<SaveJobRequest>
         RuleFor(r => r.ArgumentsJson)
             .Must(JobArguments.IsValidJson)
             .WithMessage("ArgumentsJson must be a JSON object.");
+
+		RuleFor(r => r.ArgumentsJson).Custom((json, context) =>
+		{
+			if (GitHubReleaseJobHandler.ValidateArguments(json) is { } error)
+			{
+				context.AddFailure(error);
+			}
+		}).When(r => string.Equals(r.JobType?.Trim(), Core.Models.GitHubReleaseCommand.Source, StringComparison.OrdinalIgnoreCase));
     }
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]

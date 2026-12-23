@@ -161,7 +161,10 @@ public sealed class JobDispatcher(
             job.JobType,
             runId,
             scheduledForUtc,
-            job.ArgumentsJson);
+			job.ArgumentsJson)
+		{
+			JobCreatedAtUtc = job.CreatedAtUtc
+		};
 
         var handler = _handlerRegistry.Resolve(job.JobType);
 

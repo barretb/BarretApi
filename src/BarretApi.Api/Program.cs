@@ -157,6 +157,9 @@ builder.Services.AddSingleton<IJobRunRepository, AzureTableJobRunRepository>();
 builder.Services.AddSingleton<IScheduledJobHandler, ProcessScheduledPostsJobHandler>();
 builder.Services.AddSingleton<IScheduledJobHandler, RssPromotionJobHandler>();
 builder.Services.AddSingleton<IScheduledJobHandler, RssRandomJobHandler>();
+builder.Services.AddSingleton<IScheduledJobHandler, GitHubReleaseJobHandler>();
+builder.Services.AddSingleton<GitHubReleaseService>();
+builder.Services.AddSingleton<IGitHubReleaseClaims, AzureTableGitHubReleaseClaims>();
 builder.Services.AddSingleton<IScheduledJobHandler, TipOfDayJobHandler>();
 builder.Services.AddSingleton<IScheduledJobHandler, NasaApodJobHandler>();
 builder.Services.AddSingleton<IScheduledJobHandler, SatelliteJobHandler>();
@@ -244,15 +247,18 @@ builder.Services.Configure<GitHubOptions>(builder.Configuration.GetSection(GitHu
 builder.Services.AddSingleton<IGitHubTokenStore, AzureTableGitHubTokenStore>();
 builder.Services.AddSingleton<IGitHubRepositoryStore, AzureTableGitHubRepositoryStore>();
 builder.Services.AddSingleton<GitHubTokenProvider>();
-builder.Services.AddHttpClient<IGitHubClient, GitHubClient>((sp, client) =>
+builder.Services.AddHttpClient<IGitHubClient, GitHubClient>(ConfigureGitHubClient);
+builder.Services.AddHttpClient<IGitHubReleaseReader, GitHubReleaseReader>(ConfigureGitHubClient);
+
+static void ConfigureGitHubClient(IServiceProvider sp, HttpClient client)
 {
-	var gitHubOptions = builder.Configuration.GetSection(GitHubOptions.SectionName);
-	client.BaseAddress = new Uri(gitHubOptions["ApiBaseUrl"] ?? "https://api.github.com");
+	var gitHubOptions = sp.GetRequiredService<IOptions<GitHubOptions>>().Value;
+	client.BaseAddress = new Uri(gitHubOptions.ApiBaseUrl.TrimEnd('/') + "/");
 	client.DefaultRequestHeaders.Add("User-Agent", "BarretApi");
 	client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
 	client.DefaultRequestHeaders.Accept.Add(
 		new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-});
+}
 
 builder.Services.Configure<HeroImageOptions>(o =>
 {

@@ -1,4 +1,4 @@
-namespace BarretApi.Core.Models;
+﻿namespace BarretApi.Core.Models;
 
 /// <summary>
 /// Everything a handler is told about the run it is performing.
@@ -9,4 +9,7 @@ public sealed record JobExecutionContext(
     string JobType,
     string RunId,
     DateTimeOffset? ScheduledForUtc,
-    string? ArgumentsJson);
+    string? ArgumentsJson)
+{
+	public DateTimeOffset? JobCreatedAtUtc { get; init; }
+}
