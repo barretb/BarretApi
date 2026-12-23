@@ -20,6 +20,7 @@ for long posts and automated blog promotion from an RSS feed.
   - [POST /api/social-posts/scheduled/process — Process Due Scheduled Posts](#post-apisocial-postsscheduledprocess--process-due-scheduled-posts)
   - [GitHub release announcements](#github-release-announcements)
   - [POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion](#post-apisocial-postsrss-promotion--trigger-rss-blog-promotion)
+  - [On This Day](#on-this-day)
   - [POST /api/social-posts/rss-random — Post Random RSS Entry](#post-apisocial-postsrss-random--post-random-rss-entry)
   - [POST /api/social-posts/tips — Add Tip of the Day](#post-apisocial-poststips--add-tip-of-the-day)
   - [POST /api/social-posts/tips/post — Post Tip of the Day](#post-apisocial-poststipspost--post-tip-of-the-day)
@@ -611,8 +612,9 @@ results still show which other platforms succeeded.
 | `pageSize`, `continuationToken` | Default 25, range 1–100. |
 
 Sources include `post`, `upload`, `thread`, `rss-promotion`, `rss-reminder`,
-`rss-random`, `github-release`, `tip-of-day`, `nasa-apod`, `satellite`, and `signboard`. Repeat
-the same filters with each returned `continuationToken` until it is null.
+`rss-random`, `on-this-day`, `github-release`, `tip-of-day`, `nasa-apod`,
+`satellite`, and `signboard`. Repeat the same filters with each returned
+`continuationToken` until it is null.
 
 Thread results include individual `segments`. Scheduled retries have the same
 `scheduledPostId` and a new `scheduledAttempt`. Each attempt lists only its own
@@ -1195,6 +1197,69 @@ Content-Type: application/json
 | **400** | Invalid blog-promotion configuration. |
 | **401** | Missing or invalid `X-Api-Key`. |
 | **502** | Feed read failed or all posting attempts failed. |
+
+---
+
+### On This Day
+
+`POST /api/social-posts/on-this-day` finds one article originally published
+on this month and day in a previous year. It picks the most recent eligible
+article and includes the year, elapsed years, title, link, tags and either
+the hero image or a generated social card.
+
+The API defaults to **preview**. Send `{}` to preview today using the
+configured blog feed and Eastern time. For a specific anniversary, use
+an archive feed and a preview date as shown below.
+
+```http
+POST /api/social-posts/on-this-day
+X-Api-Key: <your-api-key>
+Content-Type: application/json
+
+{
+  "feedUrl": "https://barretblake.dev/posts/index.xml",
+  "timeZoneId": "America/New_York",
+  "previewDate": "2027-12-18",
+  "excludeTags": ["draft"],
+  "platforms": ["bluesky", "mastodon", "linkedin"],
+  "cooldownDays": 180,
+  "dryRun": true
+}
+```
+
+A match returns HTTP 200 with `status` set to `Preview`, the target `date`,
+original `publishedDate`, `selectedTitle`, `selectedUrl`, `text` and
+per-platform `results` with image previews. A day without a match is
+a normal HTTP 200 response.
+
+```json
+{
+  "status": "NoMatch",
+  "dryRun": true,
+  "date": "2026-12-22",
+  "timeZoneId": "America/New_York",
+  "publishedDate": null,
+  "selectedTitle": null,
+  "selectedUrl": null,
+  "text": null,
+  "results": []
+}
+```
+
+- To publish, omit `previewDate` and send `"dryRun": false`. The API checks
+  today's matches again. Omitted or empty `platforms` targets every
+  configured platform. Partial delivery returns 207, unavailable targets
+  return 422, and a feed error or total platform failure returns 502.
+- Use an HTTPS feed containing older posts. The reader checks only entries
+  in that feed. The original timestamp and today's date use the same time
+  zone. Entries with only an update timestamp are excluded. February 29
+  matches only earlier leap days.
+- `excludeTags` ignores case. The default 180-day cooldown is shared with
+  `rss-random`. Set `cooldownDays` to zero to disable that history check.
+  If recent deliveries exclude every match, the status is `Cooldown`.
+- For daily runs, create an
+  [On This Day job](docs/JOB_SCHEDULER.md#on-this-day-jobs).
+  Scheduled jobs default to live delivery.
 
 ---
 

@@ -54,7 +54,7 @@ public sealed class PublishingGate(IPublishingRuleStore store, TimeProvider cloc
 	internal static bool AppliesTo(ScheduledJobRecord job)
 	{
 		var type = job.JobType.Trim().ToLowerInvariant();
-		if (type is "rss-random" or "github-release")
+		if (type is "rss-random" or "github-release" or OnThisDayCommand.Source)
 		{
 			try
 			{

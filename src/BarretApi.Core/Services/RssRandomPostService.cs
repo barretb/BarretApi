@@ -25,6 +25,13 @@ public sealed class RssRandomPostService(
         RssRandomPostQuery query,
         CancellationToken cancellationToken = default)
     {
+		return await SelectArchiveAsync(query, null, cancellationToken)
+			?? throw new InvalidOperationException("Feed returned no eligible entries.");
+	}
+
+	internal async Task<RssRandomPostResult?> SelectArchiveAsync(RssRandomPostQuery query,
+		ArchiveAnniversary? anniversary, CancellationToken cancellationToken)
+	{
         ArgumentOutOfRangeException.ThrowIfNegative(query.CooldownDays);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.CooldownDays, RssRandomPostQuery.MaximumCooldownDays);
         _logger.LogInformation("Fetching RSS feed from {FeedUrl}", query.FeedUrl);
@@ -58,11 +65,17 @@ public sealed class RssRandomPostService(
                 eligible.Count);
         }
 
-        if (eligible.Count == 0)
-        {
-            _logger.LogWarning("No eligible entries remain after filtering for feed {FeedUrl}", query.FeedUrl);
-            throw new InvalidOperationException("Feed returned no eligible entries.");
-        }
+		if (anniversary is not null)
+		{
+			eligible = eligible.Where(anniversary.Matches).OrderByDescending(e => e.PublishedAtUtc)
+				.ThenBy(e => e.CanonicalUrl, StringComparer.Ordinal).ToList();
+		}
+
+		if (eligible.Count == 0)
+		{
+			_logger.LogInformation("No eligible entries remain after archive filtering.");
+			return null;
+		}
 
         // The singleton serves both scheduled runs and direct requests. Wait for the
         // previous result to land in history before making the next selection.
@@ -73,7 +86,7 @@ public sealed class RssRandomPostService(
             {
                 await _cooldown.ExcludeRecentAsync(eligible, query.FeedUrl, _clock.GetUtcNow().AddDays(-query.CooldownDays), cancellationToken);
             }
-            return await SelectAsync(eligible, query, cancellationToken);
+            return await SelectAsync(eligible, query, anniversary, cancellationToken);
         }
         finally
         {
@@ -81,32 +94,17 @@ public sealed class RssRandomPostService(
         }
     }
 
-    private async Task<RssRandomPostResult> SelectAsync(List<BlogFeedEntry> eligible, RssRandomPostQuery query, CancellationToken cancellationToken)
+    private async Task<RssRandomPostResult> SelectAsync(List<BlogFeedEntry> eligible, RssRandomPostQuery query,
+		ArchiveAnniversary? anniversary, CancellationToken cancellationToken)
     {
-        if (eligible.Count == 0)
-        {
-            throw new ArchiveCooldownException();
-        }
-		var selectedEntry = eligible[Random.Shared.Next(eligible.Count)];
-		if (!query.DryRun && PostingJobScope.Current is { } job)
-		{
-			while (!await job.TryBeginAsync(selectedEntry.CanonicalUrl, null, false, cancellationToken))
-			{
-				eligible.Remove(selectedEntry);
-				if (eligible.Count == 0)
-				{
-					throw new ArchiveCooldownException();
-				}
-				selectedEntry = eligible[Random.Shared.Next(eligible.Count)];
-			}
-		}
+		var selectedEntry = await ChooseAsync(eligible, anniversary is null, query.DryRun, cancellationToken);
         _logger.LogInformation(
             "Selected entry {EntryTitle} ({EntryUrl}) from {EligibleCount} eligible entries",
             selectedEntry.Title,
             selectedEntry.CanonicalUrl,
             eligible.Count);
 
-        var socialPost = BuildSocialPost(selectedEntry, query);
+        var socialPost = BuildSocialPost(selectedEntry, query, anniversary);
         var platformResults = query.DryRun
             ? await _socialPostService.PreviewAsync(socialPost, cancellationToken)
             : await _socialPostService.PostAsync(socialPost, cancellationToken);
@@ -122,11 +120,28 @@ public sealed class RssRandomPostService(
         return new RssRandomPostResult
         {
             SelectedEntry = selectedEntry,
+			Text = socialPost.Text,
             PlatformResults = platformResults
         };
     }
 
-    private SocialPost BuildSocialPost(BlogFeedEntry entry, RssRandomPostQuery query)
+	private static async Task<BlogFeedEntry> ChooseAsync(List<BlogFeedEntry> eligible, bool random, bool dryRun, CancellationToken ct)
+	{
+		var job = dryRun ? null : PostingJobScope.Current;
+		while (eligible.Count > 0)
+		{
+			var index = random ? Random.Shared.Next(eligible.Count) : 0;
+			var entry = eligible[index];
+			if (job is null || await job.TryBeginAsync(entry.CanonicalUrl, null, false, ct))
+			{
+				return entry;
+			}
+			eligible.RemoveAt(index);
+		}
+		throw new ArchiveCooldownException();
+	}
+
+    private SocialPost BuildSocialPost(BlogFeedEntry entry, RssRandomPostQuery query, ArchiveAnniversary? anniversary)
     {
         var hashtags = query.ExcludeTags.Count > 0
             ? entry.Tags
@@ -136,12 +151,14 @@ public sealed class RssRandomPostService(
 
         var header = string.IsNullOrWhiteSpace(query.Header) ? "" : $"{query.Header}\n";
 
-        var media = RssPostMedia.Create(entry.Title, entry.CanonicalUrl, entry.HeroImageUrl, "From the archives", _cards, _logger);
+		var heading = anniversary?.Heading(entry) ?? "From the archives...";
+		var label = anniversary is null ? "From the archives" : $"On this day in {anniversary.PublishedDate(entry).Year}";
+		var media = RssPostMedia.Create(entry.Title, entry.CanonicalUrl, entry.HeroImageUrl, label, _cards, _logger);
         return new SocialPost
         {
-            Source = "rss-random",
+            Source = anniversary is null ? "rss-random" : OnThisDayCommand.Source,
             EntryIdentity = ArchiveCooldown.Identity(query.FeedUrl, entry),
-            Text = $"From the archives...\n\n{header}{entry.Title}\n{entry.CanonicalUrl}",
+            Text = $"{heading}\n\n{header}{entry.Title}\n{entry.CanonicalUrl}",
             Hashtags = hashtags,
             ImageUrls = media.Urls,
             Images = media.Images,

@@ -45,6 +45,14 @@ public sealed partial class SaveJobValidator : Validator<SaveJobRequest>
 
 		RuleFor(r => r.ArgumentsJson).Custom((json, context) =>
 		{
+			if (OnThisDayJobHandler.ValidateArguments(json) is { } error)
+			{
+				context.AddFailure(error);
+			}
+		}).When(r => string.Equals(r.JobType?.Trim(), Core.Models.OnThisDayCommand.Source, StringComparison.OrdinalIgnoreCase));
+
+		RuleFor(r => r.ArgumentsJson).Custom((json, context) =>
+		{
 			if (GitHubReleaseJobHandler.ValidateArguments(json) is { } error)
 			{
 				context.AddFailure(error);

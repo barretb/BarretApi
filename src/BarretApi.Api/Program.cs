@@ -160,6 +160,8 @@ builder.Services.AddSingleton<IJobRunRepository, AzureTableJobRunRepository>();
 builder.Services.AddSingleton<IScheduledJobHandler, ProcessScheduledPostsJobHandler>();
 builder.Services.AddSingleton<IScheduledJobHandler, RssPromotionJobHandler>();
 builder.Services.AddSingleton<IScheduledJobHandler, RssRandomJobHandler>();
+builder.Services.AddSingleton<OnThisDayService>();
+builder.Services.AddSingleton<IScheduledJobHandler, OnThisDayJobHandler>();
 builder.Services.AddSingleton<IScheduledJobHandler, GitHubReleaseJobHandler>();
 builder.Services.AddSingleton<GitHubReleaseService>();
 builder.Services.AddSingleton<IGitHubReleaseClaims, AzureTableGitHubReleaseClaims>();

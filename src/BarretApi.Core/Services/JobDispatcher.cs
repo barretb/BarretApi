@@ -178,7 +178,8 @@ public sealed class JobDispatcher(
             scheduledForUtc,
 			job.ArgumentsJson)
 		{
-			JobCreatedAtUtc = job.CreatedAtUtc
+			JobCreatedAtUtc = job.CreatedAtUtc,
+			TimeZoneId = string.IsNullOrWhiteSpace(job.TimeZoneId) ? "UTC" : job.TimeZoneId.Trim()
 		};
 
         var handler = _handlerRegistry.Resolve(job.JobType);

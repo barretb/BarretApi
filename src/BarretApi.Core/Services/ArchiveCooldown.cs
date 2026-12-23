@@ -22,13 +22,22 @@ public sealed class ArchiveCooldown(IPostHistoryRepository history)
 	{
 		var identities = new HashSet<string>(StringComparer.Ordinal);
 		var urls = new HashSet<string>(StringComparer.Ordinal);
-		var query = new PostHistoryQuery { Source = "rss-random", From = cutoff, PageSize = 100 };
+		foreach (var source in new[] { "rss-random", OnThisDayCommand.Source })
+		{
+			var query = new PostHistoryQuery { Source = source, From = cutoff, PageSize = 100 };
+			await CollectAsync(query, identities, urls, ct);
+		}
+		eligible.RemoveAll(e => urls.Contains(Normalize(e.CanonicalUrl)) || identities.Contains(Identity(feed, e)));
+	}
+
+	private async Task CollectAsync(PostHistoryQuery query, HashSet<string> identities, HashSet<string> urls, CancellationToken ct)
+	{
 		do
 		{
 			var page = await _history.ListAsync(query, ct);
 			foreach (var post in page.Posts)
 			{
-				if (post.AttemptedAtUtc <= cutoff || !post.Results.Any(HistoryRetryPolicy.HasReceipt))
+				if (post.AttemptedAtUtc <= query.From || !post.Results.Any(HistoryRetryPolicy.HasReceipt))
 				{
 					continue;
 				}
@@ -41,8 +50,6 @@ public sealed class ArchiveCooldown(IPostHistoryRepository history)
 			}
 			query = query with { ContinuationToken = page.ContinuationToken };
 		} while (query.ContinuationToken is not null);
-
-		eligible.RemoveAll(e => urls.Contains(Normalize(e.CanonicalUrl)) || identities.Contains(Identity(feed, e)));
 	}
 
 	private static string Normalize(string value)

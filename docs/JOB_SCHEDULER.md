@@ -22,8 +22,8 @@ Only the automatic, cron-driven firing of jobs is gated by `JobScheduler:Enabled
 
 ## Automated publishing rules
 
-The scheduler checks recurring RSS, GitHub release, tip, APOD and satellite
-jobs before starting them and checks again before reserving each publication.
+The scheduler checks recurring RSS, On This Day, GitHub release, tip, APOD
+and satellite jobs before starting them and again before each publication.
 Direct API calls, manual job runs, previews, explicit one-off scheduled posts,
 history retries and housekeeping continue during a hold. A pause leaves
 deliveries already reserved, including their platform retries, in progress.
@@ -552,6 +552,7 @@ X-Api-Key: YOUR_API_KEY
   "jobTypes": [
     "github-release",
     "nasa-apod",
+    "on-this-day",
     "process-scheduled-posts",
     "purge-job-runs",
     "rss-promotion",
@@ -580,6 +581,7 @@ The list is sorted alphabetically, not by registration order.
 | `jobType` | Wraps | Arguments |
 |---|---|---|
 | `github-release` | `GitHubReleaseService` | `{"repository":"example/project","includePrereleases":false,"includeCard":true,"platforms":["bluesky"],"dryRun":true}` — [release selection, templates and delivery claims](../README.md#github-release-announcements). |
+| `on-this-day` | `OnThisDayService` | `{"dryRun":true}` |
 | `process-scheduled-posts` | `IScheduledSocialPostProcessor` | `{"maxCount":100}` |
 | `rss-promotion` | `IBlogPromotionOrchestrator` | `{"feedUrl":"https://example.com/feed.xml","header":"Check this out!","recentDaysWindow":7}` |
 | `rss-random` | `RssRandomPostService` | `{"feedUrl":"https://example.com/feed.xml","platforms":["bluesky"],"excludeTags":["draft"],"maxAgeDays":90,"header":"ICYMI"}` |
@@ -588,7 +590,9 @@ The list is sorted alphabetically, not by registration order.
 | `satellite` | `NasaGibsPostService` | `{"title":"Satellite view of Ohio","description":"...","platforms":["bluesky"],"imageWidth":1200,"imageHeight":900}` — uses yesterday’s UTC date. Override the region with numeric `bboxSouth`, `bboxWest`, `bboxNorth` and `bboxEast` values. Omit `layer` to follow the configured default (NOAA-21) or specify another [supported layer](../README.md#supported-layers). Jobs pinned to Terra or Suomi NPP automatically use the active default after the mission ends. |
 | `purge-job-runs` | `IJobRunRepository` (retention purge) | No arguments. Seeded automatically at `03:00 UTC` daily — see below. |
 
-Every field on every `Arguments` record is optional except `tip-of-day`'s `category`. Omitting all of them (`argumentsJson: null`) is valid for every type except `tip-of-day`, and for `rss-random` falls back to `BlogPromotion:FeedUrl` if `feedUrl` is not supplied (the job fails if neither is set).
+The `tip-of-day` job requires a category and `github-release` requires a
+repository. Other types accept `argumentsJson: null`. Both `rss-random` and
+`on-this-day` use the configured blog feed when `feedUrl` is omitted.
 
 YouTube channel jobs keep their existing RSS URLs and schedules. With the
 [YouTube key](../README.md#youtube-data-api-v3) configured, the feed reader
@@ -602,6 +606,36 @@ to check the selection and image preparation without publishing. To inspect
 the actual thumbnails, use `POST /api/social-posts/rss-random` with `dryRun`.
 
 > **Empty `platforms` does not mean "post nowhere."** Passing `"platforms": []` (or omitting the field) means **use every configured platform** — the same "resolve to all configured platforms when the list is empty" behavior the `/api/social-posts/*` endpoints already use. This is easy to misread as "disable posting," but it is the opposite.
+
+### On This Day jobs
+
+Create a daily job using `POST /api/jobs` with the API key. This example
+runs at 9 AM Eastern with previews enabled. Change `dryRun` to `false` in
+the job arguments to publish. Scheduled jobs default to live delivery
+when `dryRun` is omitted.
+
+```json
+{
+  "name": "on-this-day",
+  "displayName": "On This Day",
+  "jobType": "on-this-day",
+  "cronExpression": "0 9 * * *",
+  "timeZoneId": "America/New_York",
+  "argumentsJson": "{\"dryRun\":true,\"excludeTags\":[\"draft\"]}",
+  "isEnabled": true
+}
+```
+
+Optional arguments are `feedUrl`, `platforms`, `excludeTags`, `cooldownDays`
+and `dryRun`. The job uses the actual date at execution in its schedule's
+time zone, including after a delay. A job held overnight will use the new
+day's date. A missing match or a fully excluded set succeeds without
+consuming a publishing slot. Live runs obey spacing, quiet hours, pauses
+and cross-feed URL protection. The 180-day archive cooldown covers both
+`rss-random` and `on-this-day` deliveries.
+
+Use the [On This Day endpoint](../README.md#on-this-day) to preview
+specific dates and inspect images. Job arguments cannot override the date.
 
 ### The Built-In `purge-job-runs` Job
 

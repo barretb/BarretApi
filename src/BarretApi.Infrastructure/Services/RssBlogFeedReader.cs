@@ -90,6 +90,7 @@ public sealed partial class RssBlogFeedReader(
                 CanonicalUrl = canonicalUrl,
                 Title = item.Title?.Text ?? canonicalUrl,
                 PublishedAtUtc = publishedAt,
+				HasPublicationDate = item.PublishDate != DateTimeOffset.MinValue,
                 Summary = ReadSummary(item),
                 HeroImageUrl = ReadHeroImageUrl(item),
                 Tags = ReadTags(item)

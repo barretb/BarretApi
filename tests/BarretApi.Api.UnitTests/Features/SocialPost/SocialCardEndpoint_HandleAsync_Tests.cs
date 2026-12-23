@@ -19,7 +19,7 @@ using Shouldly;
 namespace BarretApi.Api.UnitTests.Features.SocialPost;
 
 [Collection<FastEndpointsCollection>]
-public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
+public sealed partial class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 {
 	private const string Route = "/api/social-posts";
 	private const string Feed = "https://example.org/feed";
@@ -53,7 +53,7 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 			.Returns(new PlatformPostResult { Platform = "bluesky", Success = true });
 		_history.AddAsync(Arg.Do<PostHistoryDetails>(_records.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 		_history.ListAsync(Arg.Any<PostHistoryQuery>(), Arg.Any<CancellationToken>())
-			.Returns(_ => new PostHistoryPage(_records, null));
+			.Returns(call => new PostHistoryPage(_records.Where(p => p.Source == call.Arg<PostHistoryQuery>().Source).ToList(), null));
 		builder.Services.AddSingleton(_platform);
 		builder.Services.AddSingleton(_downloads);
 		builder.Services.AddSingleton(_feed);
@@ -66,6 +66,8 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 		builder.Services.AddSingleton<TimeProvider>(_clock);
 		builder.Services.AddSingleton<ArchiveCooldown>();
 		builder.Services.AddSingleton<RssRandomPostService>();
+		builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new BlogPromotionOptions { FeedUrl = Feed }));
+		builder.Services.AddSingleton<OnThisDayService>();
 		builder.Services.AddSingleton<PostHistoryWriter>();
 		builder.Services.AddSingleton<ISocialCardGenerator, SkiaSocialCardGenerator>();
 		builder.Services.AddSingleton<IImageResizer, SkiaImageResizer>();
@@ -83,7 +85,7 @@ public sealed class SocialCardEndpoint_HandleAsync_Tests : IAsyncDisposable
 			options.Assemblies = [typeof(SocialCardEndpoint).Assembly];
 			options.Filter = type => type == typeof(SocialCardEndpoint)
 				|| type == typeof(CreateSocialPostEndpoint) || type == typeof(CreateSocialPostUploadEndpoint)
-				|| type == typeof(RssRandomPostEndpoint) || type == typeof(GitHubReleaseEndpoint)
+				|| type == typeof(RssRandomPostEndpoint) || type == typeof(GitHubReleaseEndpoint) || type == typeof(OnThisDayEndpoint)
 				|| type.Name.EndsWith("Validator", StringComparison.Ordinal);
 		});
 		_app = builder.Build();

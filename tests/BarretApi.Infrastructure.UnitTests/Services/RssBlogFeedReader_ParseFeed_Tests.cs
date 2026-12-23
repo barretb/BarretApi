@@ -1,4 +1,4 @@
-using System.ServiceModel.Syndication;
+﻿using System.ServiceModel.Syndication;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -24,6 +24,21 @@ public sealed class RssBlogFeedReader_ParseFeed_Tests
         var options = Options.Create(new BlogPromotionOptions { FeedUrl = "https://example.com/feed.xml" });
         _sut = new RssBlogFeedReader(_httpClient, options, Substitute.For<ILogger<RssBlogFeedReader>>());
     }
+
+	[Fact]
+	public async Task PreservesMissingPublicationDate_GivenOnlyAnUpdatedTimestamp()
+	{
+		var feed = BuildAtomFeed(null, null);
+		var item = feed.Items.Single();
+		item.PublishDate = default;
+		item.LastUpdatedTime = DateTimeOffset.Parse("2021-03-01T12:00:00Z");
+		SetFeed(feed);
+
+		var entry = (await _sut.ReadEntriesAsync()).Single();
+
+		entry.HasPublicationDate.ShouldBeFalse();
+		entry.PublishedAtUtc.ShouldBe(item.LastUpdatedTime);
+	}
 
     #region T010: Summary fallback from Atom <content>
 

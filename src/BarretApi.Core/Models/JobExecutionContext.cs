@@ -11,5 +11,6 @@ public sealed record JobExecutionContext(
     DateTimeOffset? ScheduledForUtc,
     string? ArgumentsJson)
 {
+	public string TimeZoneId { get; init; } = "UTC";
 	public DateTimeOffset? JobCreatedAtUtc { get; init; }
 }
