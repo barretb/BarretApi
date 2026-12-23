@@ -93,6 +93,10 @@ public sealed class BlogPromotionOrchestrator(
 
         foreach (var entry in feedEntries.OrderByDescending(e => e.PublishedAtUtc))
         {
+			if (PostingJobScope.Current?.MorePending == true)
+			{
+				break;
+			}
             if (entry.PublishedAtUtc < cutoff)
             {
                 summary.EntriesSkippedOutsideWindow++;
@@ -159,7 +163,7 @@ public sealed class BlogPromotionOrchestrator(
             await _promotionRepository.UpsertAsync(initialRecord, cancellationToken);
         }
 
-        if (_options.EnableReminderPosts)
+        if (_options.EnableReminderPosts && PostingJobScope.Current?.MorePending != true)
         {
             _logger.LogInformation("Starting reminder-post phase");
             var reminderCutoff = now.AddHours(-_options.ReminderDelayHours);
@@ -167,6 +171,10 @@ public sealed class BlogPromotionOrchestrator(
 
             foreach (var trackedRecord in trackedRecords)
             {
+				if (PostingJobScope.Current?.MorePending == true)
+				{
+					break;
+				}
                 if (!string.Equals(trackedRecord.FeedUrl, effectiveFeedUrl, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
@@ -250,10 +258,12 @@ public sealed class BlogPromotionOrchestrator(
     // An interrupted publish must not make the next feed poll send the same entry again.
     private async Task<bool> TryReserveAsync(BlogPostPromotionRecord record, PromotionPhase phase, CancellationToken ct)
     {
-        if (PostingJobScope.Current is { } job)
-        {
-            await job.BeginPublishingAsync(ct);
-        }
+		var job = PostingJobScope.Current;
+		if (job is not null && !await job.TryBeginAsync(record.CanonicalUrl, $"{record.FeedUrl}\n{record.EntryIdentity}",
+			phase == PromotionPhase.Reminder, ct))
+		{
+			return false;
+		}
 
         if (phase == PromotionPhase.Initial)
         {
@@ -265,7 +275,12 @@ public sealed class BlogPromotionOrchestrator(
             record.ReminderRunId = null;
             record.ReminderPostStatus = PostAttemptStatus.NeedsReview;
         }
-        return await _promotionRepository.TryReserveAsync(record, ct);
+		var claimed = await _promotionRepository.TryReserveAsync(record, ct);
+		if (!claimed && job is not null)
+		{
+			await job.FinishAsync(false);
+		}
+		return claimed;
     }
 
     private static PostAttemptStatus FinalStatus(IReadOnlyList<PlatformPostResult> results)

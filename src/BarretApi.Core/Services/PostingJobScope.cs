@@ -11,6 +11,9 @@ internal sealed class PostingJobScope : IDisposable
 	private readonly Func<int, CancellationToken, Task> _delay;
 	private readonly Func<CancellationToken, Task> _reserve;
 	private readonly JobRunRecord _run;
+	private readonly PublishingGate? _gate;
+	private PublicationReservation? _reservation;
+	public bool MorePending { get; private set; }
 
 	public static PostingJobScope? Current => Active.Value;
 	public PostingJobDetails Details { get; }
@@ -19,22 +22,66 @@ internal sealed class PostingJobScope : IDisposable
 	public bool PublishingStarted { get; private set; }
 
 	public PostingJobScope(JobRunRecord run, int maxAttempts, Func<int, CancellationToken, Task> delay,
-		Func<CancellationToken, Task> reserve)
+		Func<CancellationToken, Task> reserve, PublishingGate? gate = null)
 	{
 		_run = run;
 		Details = new PostingJobDetails(run.JobName, run.RunId, run.TriggerType.ToString(), run.AttemptCount);
 		MaxAttempts = maxAttempts;
 		_delay = delay;
 		_reserve = reserve;
+		_gate = gate;
 		Active.Value = this;
 	}
 
 	public async Task BeginPublishingAsync(CancellationToken ct)
 	{
+		if (_reservation is null)
+		{
+			await TryBeginAsync(null, null, false, ct);
+		}
+	}
+
+	public async Task<bool> TryBeginAsync(string? url, string? origin, bool reminder, CancellationToken ct)
+	{
+		if (_gate is not null)
+		{
+			try
+			{
+				_reservation = await _gate.ReserveAsync(url, origin, reminder, ct);
+			}
+			catch (PublishingHeldException) when (PublishingStarted)
+			{
+				MorePending = true;
+				return false;
+			}
+			if (_reservation is null)
+			{
+				return false;
+			}
+		}
 		if (!PublishingStarted)
 		{
-			await _reserve(ct);
-			PublishingStarted = true;
+			try
+			{
+				await _reserve(ct);
+				PublishingStarted = true;
+			}
+			catch
+			{
+				await FinishAsync(false);
+				throw;
+			}
+		}
+		return true;
+	}
+
+	public async Task FinishAsync(bool keep)
+	{
+		var slot = _reservation;
+		_reservation = null;
+		if (slot is not null && !keep)
+		{
+			await _gate!.ReleaseAsync(slot);
 		}
 	}
 

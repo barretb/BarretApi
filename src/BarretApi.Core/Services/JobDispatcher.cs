@@ -19,8 +19,10 @@ public sealed class JobDispatcher(
     IOptions<JobSchedulerOptions> options,
     TimeProvider timeProvider,
     ILogger<JobDispatcher> logger,
-    IEmailNotificationService? emailNotificationService = null)
+    IEmailNotificationService? emailNotificationService = null,
+	PublishingGate? publishingGate = null)
 {
+    private readonly PublishingGate? _gate = publishingGate;
     private readonly IScheduledJobRepository _jobRepository = jobRepository;
     private readonly IJobRunRepository _runRepository = runRepository;
     private readonly JobHandlerRegistry _handlerRegistry = handlerRegistry;
@@ -37,10 +39,23 @@ public sealed class JobDispatcher(
         var now = _timeProvider.GetUtcNow();
         var dueJobs = await _jobRepository.GetDueAsync(now, cancellationToken);
         var executedCount = 0;
+		var publishingHeld = false;
 
         foreach (var job in dueJobs)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+			// Once a hold is observed, defer remaining publishers until the next tick.
+			// Leave each occurrence due so oldest-first ordering survives a restart.
+			if (_gate is not null && PublishingGate.AppliesTo(job))
+			{
+				publishingHeld = publishingHeld ||
+					(await _gate.ReadAsync(cancellationToken)).HoldReason(_timeProvider.GetUtcNow()) is not null;
+				if (publishingHeld)
+				{
+					continue;
+				}
+			}
 
             if (job.RunState == JobRunState.Running && !IsClaimStale(job, now))
             {
@@ -171,6 +186,7 @@ public sealed class JobDispatcher(
         var maxAttempts = Math.Max(0, job.MaxRetryCount) + 1;
         JobExecutionResult? result = null;
         AutomatedPostFailures? failures = null;
+		var morePending = false;
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
@@ -178,11 +194,23 @@ public sealed class JobDispatcher(
 
             using var postingScope = new PostingJobScope(run, maxAttempts,
                 (number, ct) => DelayBeforeRetryAsync(job, number, ct),
-                ct => ReservePublicationAsync(job, triggerType, ct));
+                ct => ReservePublicationAsync(job, triggerType, ct),
+				triggerType == JobTriggerType.Scheduled ? _gate : null);
             try
             {
                 result = await handler.ExecuteAsync(context, cancellationToken);
             }
+			catch (PublishingHeldException)
+			{
+				// The rules changed while the handler was preparing content.
+				await _jobRepository.ReleaseClaimAsync(job, CancellationToken.None);
+				run.Status = JobRunStatus.Aborted;
+				run.Summary = "Publishing deferred. The occurrence remains due.";
+				run.CompletedAtUtc = _timeProvider.GetUtcNow();
+				run.DurationMs = stopwatch.ElapsedMilliseconds;
+				await _runRepository.AddAsync(run, CancellationToken.None);
+				return run;
+			}
             catch (PublicationClaimLostException)
             {
                 // Another worker owns the job. Do not overwrite its claim or schedule.
@@ -207,6 +235,7 @@ public sealed class JobDispatcher(
             // the handler could select new content or repeat successful deliveries.
             if (result.Success || postingScope.PublishingStarted)
             {
+				morePending = postingScope.MorePending;
                 failures = postingScope.Failures;
                 break;
             }
@@ -239,7 +268,8 @@ public sealed class JobDispatcher(
                 result.ErrorMessage,
                 stopwatch,
                 cancellationToken,
-				isPartialSuccess: result.IsPartialSuccess || failures?.Any == true);
+				isPartialSuccess: result.IsPartialSuccess || failures?.Any == true,
+				morePending: morePending);
         }
         finally
         {
@@ -377,12 +407,13 @@ public sealed class JobDispatcher(
         string? errorMessage,
         Stopwatch stopwatch,
         CancellationToken cancellationToken,
-        bool isPartialSuccess = false)
+        bool isPartialSuccess = false,
+		bool morePending = false)
     {
         var completedAt = _timeProvider.GetUtcNow();
 
         run.Status = status;
-        run.Summary = summary;
+        run.Summary = morePending ? $"{summary} More feed entries pending." : summary;
         run.ErrorMessage = errorMessage;
         run.CompletedAtUtc = completedAt;
         run.DurationMs = stopwatch.ElapsedMilliseconds;
@@ -407,7 +438,7 @@ public sealed class JobDispatcher(
 
         if (run.TriggerType == JobTriggerType.Scheduled && status != JobRunStatus.Aborted)
         {
-            job.NextRunUtc = ComputeNextRun(job, completedAt);
+            job.NextRunUtc = morePending ? completedAt : ComputeNextRun(job, completedAt);
         }
 
         await _runRepository.AddAsync(run, cancellationToken);

@@ -346,7 +346,12 @@ public sealed class SocialPostService(
 			attempt++;
 		}
 
-		return [.. plan.Targets.Select(t => t.Result!), .. unavailable];
+		PlatformPostResult[] final = [.. plan.Targets.Select(t => t.Result!), .. unavailable];
+		if (job is not null)
+		{
+			await job.FinishAsync(final.Any(r => r.Success || AutomatedDeliveryPolicy.RequiresReview(r)));
+		}
+		return final;
 	}
 
 	// One-off scheduled posts have their own durable receipt and retry policy.

@@ -11,7 +11,7 @@ using Shouldly;
 
 namespace BarretApi.Core.UnitTests.Services;
 
-public sealed class JobDispatcher_PlatformRetries_Tests
+public sealed partial class JobDispatcher_PlatformRetries_Tests
 {
 	private readonly IScheduledJobRepository _jobs = Substitute.For<IScheduledJobRepository>();
 	private readonly IJobRunRepository _runs = Substitute.For<IJobRunRepository>();
@@ -654,19 +654,19 @@ public sealed class JobDispatcher_PlatformRetries_Tests
 		await _mastodon.ReceivedWithAnyArgs(3).PostAsync(default!, default!, default);
 	}
 
-	private JobDispatcher Dispatcher(IScheduledJobHandler? handler = null)
+	private JobDispatcher Dispatcher(IScheduledJobHandler? handler = null, PublishingGate? gate = null)
 	{
 		var service = new TipOfDayService(_tips, _service, Options.Create(new TipOfDayOptions()), NullLogger<TipOfDayService>.Instance);
 		handler ??= new TipOfDayJobHandler(service, NullLogger<TipOfDayJobHandler>.Instance);
 		return new JobDispatcher(_jobs, _runs, new JobHandlerRegistry([handler]), Options.Create(new JobSchedulerOptions()),
-			TimeProvider.System, NullLogger<JobDispatcher>.Instance, _email);
+			gate is null ? TimeProvider.System : _clock, NullLogger<JobDispatcher>.Instance, _email, gate);
 	}
 
-	private JobDispatcher FeedDispatcher(bool reminders = false)
+	private JobDispatcher FeedDispatcher(bool reminders = false, PublishingGate? gate = null)
 	{
 		_job.JobType = "rss-promotion";
 		_job.ArgumentsJson = null;
-		return Dispatcher(new RssPromotionJobHandler(PromotionService(reminders), NullLogger<RssPromotionJobHandler>.Instance));
+		return Dispatcher(new RssPromotionJobHandler(PromotionService(reminders), NullLogger<RssPromotionJobHandler>.Instance), gate);
 	}
 
 	private BlogPromotionOrchestrator PromotionService(bool reminders)

@@ -87,8 +87,19 @@ public sealed class RssRandomPostService(
         {
             throw new ArchiveCooldownException();
         }
-        var selectedIndex = Random.Shared.Next(eligible.Count);
-        var selectedEntry = eligible[selectedIndex];
+		var selectedEntry = eligible[Random.Shared.Next(eligible.Count)];
+		if (!query.DryRun && PostingJobScope.Current is { } job)
+		{
+			while (!await job.TryBeginAsync(selectedEntry.CanonicalUrl, null, false, cancellationToken))
+			{
+				eligible.Remove(selectedEntry);
+				if (eligible.Count == 0)
+				{
+					throw new ArchiveCooldownException();
+				}
+				selectedEntry = eligible[Random.Shared.Next(eligible.Count)];
+			}
+		}
         _logger.LogInformation(
             "Selected entry {EntryTitle} ({EntryUrl}) from {EligibleCount} eligible entries",
             selectedEntry.Title,

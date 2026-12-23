@@ -8,8 +8,9 @@ namespace BarretApi.Core.Services;
 public sealed record SchedulerIssue(string? JobName, string Reason, string Message);
 
 public sealed class SchedulerMonitor(IScheduledJobRepository jobs, IOptions<JobSchedulerOptions> options,
-	TimeProvider clock, IEmailNotificationService email)
+	TimeProvider clock, IEmailNotificationService email, PublishingGate? publishingGate = null)
 {
+	private readonly PublishingGate? _gate = publishingGate;
 	private readonly IScheduledJobRepository _jobs = jobs;
 	private readonly JobSchedulerOptions _options = options.Value;
 	private readonly TimeProvider _clock = clock;
@@ -61,9 +62,10 @@ public sealed class SchedulerMonitor(IScheduledJobRepository jobs, IOptions<JobS
 		}
 
 		var now = _clock.GetUtcNow();
+		var held = _gate is not null && (await _gate.ReadAsync(ct)).HoldReason(now) is not null;
 		foreach (var job in jobs)
 		{
-			if (InspectJob(job, now) is { } issue)
+			if (InspectJob(job, now, held) is { } issue)
 			{
 				issues.Add(issue);
 			}
@@ -71,7 +73,7 @@ public sealed class SchedulerMonitor(IScheduledJobRepository jobs, IOptions<JobS
 		return issues;
 	}
 
-	private SchedulerIssue? InspectJob(ScheduledJobRecord job, DateTimeOffset now)
+	private SchedulerIssue? InspectJob(ScheduledJobRecord job, DateTimeOffset now, bool held)
 	{
 		if (job.RunState == JobRunState.Running &&
 			(job.ClaimedAtUtc is null || now - job.ClaimedAtUtc >= TimeSpan.FromMinutes(_options.ClaimTimeoutMinutes)))
@@ -82,7 +84,8 @@ public sealed class SchedulerMonitor(IScheduledJobRepository jobs, IOptions<JobS
 		{
 			return job.AutoDisabled ? new(job.Name, "AutoDisabled", "The scheduler disabled this job. Check its configuration.") : null;
 		}
-		if (job.RunState == JobRunState.Idle && (job.NextRunUtc is null || now - job.NextRunUtc >= _grace))
+		if (job.RunState == JobRunState.Idle && (job.NextRunUtc is null ||
+			(now - job.NextRunUtc >= _grace && !(held && PublishingGate.AppliesTo(job)))))
 		{
 			return new(job.Name, "Overdue", job.NextRunUtc is null ? "No next run is scheduled."
 				: $"The job was due at {job.NextRunUtc:yyyy-MM-dd HH:mm} UTC.");

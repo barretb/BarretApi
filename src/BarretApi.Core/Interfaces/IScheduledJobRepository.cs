@@ -1,4 +1,4 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 
 namespace BarretApi.Core.Interfaces;
 
@@ -32,6 +32,9 @@ public interface IScheduledJobRepository
         ScheduledJobRecord job,
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default);
+
+	// Return a held job to idle only if the worker still owns the claim.
+	Task ReleaseClaimAsync(ScheduledJobRecord job, CancellationToken ct);
 
     Task DeleteAsync(string name, CancellationToken cancellationToken = default);
 }

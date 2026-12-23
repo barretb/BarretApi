@@ -20,6 +20,62 @@ Everything else works regardless of `Enabled`:
 
 Only the automatic, cron-driven firing of jobs is gated by `JobScheduler:Enabled`.
 
+## Automated publishing rules
+
+The scheduler checks recurring RSS, GitHub release, tip, APOD and satellite
+jobs before starting them and checks again before reserving each publication.
+Direct API calls, manual job runs, previews, explicit one-off scheduled posts,
+history retries and housekeeping continue during a hold. A pause leaves
+deliveries already reserved, including their platform retries, in progress.
+
+All requests require `X-Api-Key`. See the
+[request and response examples](../README.md#automated-publishing-rules).
+
+- `GET /api/automation/publishing-rules` returns the rules, active pause
+  expiry, most recent reservation time and current hold reason.
+- `PUT /api/automation/publishing-rules` replaces the rules and preserves
+  any pause. Supply both `minimumGapMinutes` (0–1440) and
+  `duplicateWindowDays` (0–365). Zero disables that restriction.
+- Supply both `quietStart` and `quietEnd` as distinct local times in
+  `HH:mm:ss` format or omit both to disable quiet hours. The start is
+  inclusive and the end exclusive. The interval can cross midnight.
+  `timeZoneId` defaults to UTC and observes local daylight saving changes.
+- `PUT /api/automation/pause` sets the pause to `durationMinutes` from now
+  (1–43200). `DELETE /api/automation/pause` clears only the pause.
+  Other rules continue to apply after expiry or early resumption.
+
+The default policy has no restrictions. Invalid inputs return HTTP 400.
+The scheduler keeps the rules and reservations in a separate partition
+of the jobs table. They survive restarts and apply across workers.
+
+### Timing and catch-up
+
+The first active hold determines `holdReason` in priority order of
+`Paused`, `QuietHours`, then `Spacing`. A null value means no time hold.
+Jobs remain due during a hold without accruing failures or overdue alerts.
+The scheduler revisits them oldest first on the next eligible tick.
+Missed occurrences collapse into one run per job. The handler checks
+current content at that time, so normal feed age limits still apply.
+
+The gap runs from the start of one publication to the next. Multiple
+platforms, threads and retries share one reservation. If an RSS run hits
+a hold between entries, it leaves the remaining entries for a later poll.
+A preview or empty poll consumes no slot. A definite rejection on every
+platform releases the reservation. Partial or uncertain delivery keeps it.
+
+### Duplicate URLs
+
+The window covers new automated RSS promotions, archive selections,
+reminders and GitHub release links from the time tracking is enabled.
+Existing history is not backfilled. URL matching ignores fragments,
+trailing slashes and common tracking parameters (`utm_*`, `gclid`, `fbclid`).
+Other query values and path case remain significant. Storage uses URL hashes.
+
+An intentional reminder for the original feed and entry can still run.
+Other feeds skip duplicates without marking them published. Archive jobs
+can choose another eligible entry. The archive cooldown and GitHub release
+ID protection still apply independently.
+
 ## Endpoint Reference
 
 All endpoints require the `X-Api-Key` header, consistent with the rest of the API.

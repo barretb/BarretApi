@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace BarretApi.Infrastructure.Services;
 
-public sealed class AzureTableScheduledJobRepository : IScheduledJobRepository
+public sealed partial class AzureTableScheduledJobRepository : IScheduledJobRepository, IPublishingRuleStore
 {
     private readonly TableClient _tableClient;
     private readonly JobSchedulerOptions _options;
@@ -156,6 +156,21 @@ public sealed class AzureTableScheduledJobRepository : IScheduledJobRepository
             return false;
         }
     }
+
+	public async Task ReleaseClaimAsync(ScheduledJobRecord job, CancellationToken ct)
+	{
+		await EnsureInitializedAsync(ct);
+		job.RunState = JobRunState.Idle;
+		job.ClaimedAtUtc = null;
+		try
+		{
+			await _tableClient.UpdateEntityAsync(MapModelToEntity(job), new ETag(job.ETag), TableUpdateMode.Replace, ct);
+		}
+		catch (RequestFailedException ex) when (ex.Status is 404 or 412)
+		{
+			_logger.LogInformation("Job {JobName} changed before its publishing hold was applied.", job.Name);
+		}
+	}
 
     public async Task DeleteAsync(string name, CancellationToken cancellationToken = default)
     {

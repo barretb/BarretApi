@@ -1737,6 +1737,61 @@ See **[docs/JOB_SCHEDULER.md](docs/JOB_SCHEDULER.md)** for the full endpoint ref
 
 ---
 
+#### Automated publishing rules
+
+Use `GET /api/automation/publishing-rules` with `X-Api-Key` to inspect the
+current rules. All restrictions start disabled. This example sets a
+15-minute gap, a seven-day duplicate window and quiet hours from 10 PM
+to 7 AM Eastern. Changes take effect without a restart.
+
+```http
+PUT /api/automation/publishing-rules
+X-Api-Key: <your-api-key>
+Content-Type: application/json
+
+{
+  "minimumGapMinutes": 15,
+  "duplicateWindowDays": 7,
+  "quietStart": "22:00:00",
+  "quietEnd": "07:00:00",
+  "timeZoneId": "America/New_York"
+}
+```
+
+Pause new automated posts for an hour with this request.
+
+```http
+PUT /api/automation/pause
+X-Api-Key: <your-api-key>
+Content-Type: application/json
+
+{ "durationMinutes": 60 }
+```
+
+Use `DELETE /api/automation/pause` to resume early. All four endpoints
+return HTTP 200 with the current state on success. For example, during
+a pause the response looks like this.
+
+```json
+{
+  "rules": {
+    "minimumGapMinutes": 15,
+    "duplicateWindowDays": 7,
+    "quietStart": "22:00:00",
+    "quietEnd": "07:00:00",
+    "timeZoneId": "America/New_York"
+  },
+  "pausedUntilUtc": "2026-12-23T17:00:00+00:00",
+  "lastPublicationUtc": "2026-12-23T15:30:00+00:00",
+  "holdReason": "Paused"
+}
+```
+
+Manual posts, manual job runs, previews, one-off scheduled posts and
+deliveries already in progress remain unaffected. See the
+[publishing rules reference](docs/JOB_SCHEDULER.md#automated-publishing-rules)
+for limits, catch-up behavior and duplicate matching.
+
 #### Scheduler health
 
 Use the API key to see the last successful scheduler pass and current issues.

@@ -34,11 +34,15 @@ public sealed class GitHubReleaseService(IGitHubReleaseReader reader, IGitHubRel
 		if (monitorFromUtc.HasValue)
 		{
 			var claimed = await _claims.GetClaimedAsync(command.Repository, ct);
-			selected = eligible.FirstOrDefault(r => !claimed.Contains(r.Id));
-			if (selected is null)
+			foreach (var candidate in eligible.Where(r => !claimed.Contains(r.Id)))
 			{
-				return new("AlreadyClaimed");
+				var result = await DeliverAsync(command, candidate, ct);
+				if (result.Status != "DuplicateUrl")
+				{
+					return result;
+				}
 			}
+			return new("AlreadyClaimed");
 		}
 		return await DeliverAsync(command, selected, ct);
 	}
@@ -58,12 +62,17 @@ public sealed class GitHubReleaseService(IGitHubReleaseReader reader, IGitHubRel
 		}
 
 		// Confirm the job still owns its execution before consuming the release ID.
-		if (PostingJobScope.Current is { } job)
+		var job = PostingJobScope.Current;
+		if (job is not null && !await job.TryBeginAsync(release.Url, null, false, ct))
 		{
-			await job.BeginPublishingAsync(ct);
+			return new("DuplicateUrl", release);
 		}
 		if (!await _claims.TryClaimAsync(command.Repository, release.Id, ct))
 		{
+			if (job is not null)
+			{
+				await job.FinishAsync(false);
+			}
 			return new("AlreadyClaimed", release);
 		}
 
