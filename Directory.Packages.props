@@ -6,6 +6,8 @@
     <!-- FastEndpoints -->
     <PackageVersion Include="FastEndpoints" Version="9.0.0" />
     <PackageVersion Include="FastEndpoints.Swagger" Version="9.0.0" />
+    <!-- Override vulnerable transitive versions from NJsonSchema.Yaml and Aspire.Hosting (GHSA-r5w3-c3gf-w53h). -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <!-- Storage and syndication -->
     <PackageVersion Include="Azure.Data.Tables" Version="12.13.0" />
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.2" />
