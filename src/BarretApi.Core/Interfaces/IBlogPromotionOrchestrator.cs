@@ -1,4 +1,4 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 
 namespace BarretApi.Core.Interfaces;
 
@@ -8,5 +8,5 @@ public interface IBlogPromotionOrchestrator
         string? feedUrl = null,
         string? header = null,
         int? recentDaysWindow = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, FeedPolicy? policy = null);
 }

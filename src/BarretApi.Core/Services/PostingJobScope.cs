@@ -13,6 +13,7 @@ internal sealed class PostingJobScope : IDisposable
 	private readonly JobRunRecord _run;
 	private readonly PublishingGate? _gate;
 	private PublicationReservation? _reservation;
+	public PublishingTemplate? Template { get; set; }
 	public bool MorePending { get; private set; }
 
 	public static PostingJobScope? Current => Active.Value;

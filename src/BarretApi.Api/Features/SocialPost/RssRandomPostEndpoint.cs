@@ -71,6 +71,7 @@ public sealed class RssRandomPostEndpoint(
         return new RssRandomPostQuery
         {
             FeedUrl = req.FeedUrl!,
+			Filter = req.Filter,
             Platforms = req.Platforms ?? [],
             ExcludeTags = req.ExcludeTags ?? [],
             MaxAgeDays = req.MaxAgeDays,

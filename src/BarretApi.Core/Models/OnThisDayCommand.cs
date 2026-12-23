@@ -6,6 +6,7 @@ namespace BarretApi.Core.Models;
 public sealed record OnThisDayCommand
 {
 	public const string Source = "on-this-day";
+	public FeedFilter? Filter { get; init; }
 	public string? FeedUrl { get; init; }
 	public string[] Platforms { get; init; } = [];
 	public string[] ExcludeTags { get; init; } = [];
@@ -31,7 +32,7 @@ public sealed record OnThisDayCommand
 		{
 			return $"Set cooldownDays between 0 and {RssRandomPostQuery.MaximumCooldownDays}.";
 		}
-		return null;
+		return Filter?.Validate();
 	}
 }
 

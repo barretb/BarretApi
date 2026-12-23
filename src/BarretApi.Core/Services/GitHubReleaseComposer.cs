@@ -34,6 +34,7 @@ internal static partial class GitHubReleaseComposer
 		return new SocialPost
 		{
 			Source = GitHubReleaseCommand.Source,
+			Fields = new(heading, release.Url, command.Repository, release.PublishedAtUtc),
 			Text = Regex.Replace(text.Trim(), @"\n{3,}", "\n\n"),
 			TargetPlatforms = command.Platforms,
 			Images = command.IncludeCard ? [cards.Generate(new SocialCardCommand(

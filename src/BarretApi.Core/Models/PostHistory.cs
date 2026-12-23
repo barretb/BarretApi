@@ -27,6 +27,8 @@ public sealed record PostHistoryDetails
 	public required string Source { get; init; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public string? ArchiveEntryIdentity { get; init; }
+	public string? PublicationId { get; init; }
+	public string? ArchiveUrl { get; init; }
 	public required string Status { get; init; }
 	public required string Text { get; init; }
 	public required IReadOnlyList<string> Hashtags { get; init; }

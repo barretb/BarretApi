@@ -11,5 +11,7 @@ public sealed class BlogFeedEntry
 	public bool HasPublicationDate { get; init; } = true;
     public string? Summary { get; init; }
     public string? HeroImageUrl { get; init; }
+	public IReadOnlyList<string> Authors { get; init; } = [];
+	public IReadOnlyList<string> Categories { get; init; } = [];
     public IReadOnlyList<string> Tags { get; init; } = [];
 }

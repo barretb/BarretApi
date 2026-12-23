@@ -172,6 +172,27 @@ public sealed partial class AzureTableScheduledJobRepository : IScheduledJobRepo
 		}
 	}
 
+	public async Task<bool> TryRestoreAsync(IReadOnlyList<ScheduledJobRecord> jobs, CancellationToken ct)
+	{
+		if (jobs.Count == 0)
+		{
+			return true;
+		}
+		await EnsureInitializedAsync(ct);
+		var batch = jobs.Select(job => string.IsNullOrEmpty(job.ETag)
+			? new TableTransactionAction(TableTransactionActionType.Add, MapModelToEntity(job))
+			: new TableTransactionAction(TableTransactionActionType.UpdateReplace, MapModelToEntity(job), new ETag(job.ETag)));
+		try
+		{
+			await _tableClient.SubmitTransactionAsync(batch, ct);
+			return true;
+		}
+		catch (RequestFailedException ex) when (ex.Status is 404 or 409 or 412)
+		{
+			return false;
+		}
+	}
+
     public async Task DeleteAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -189,6 +210,7 @@ public sealed partial class AzureTableScheduledJobRepository : IScheduledJobRepo
             ["CronExpression"] = job.CronExpression,
             ["TimeZoneId"] = job.TimeZoneId,
             ["ArgumentsJson"] = job.ArgumentsJson,
+			["TemplateName"] = job.TemplateName,
             ["IsEnabled"] = job.IsEnabled,
             ["AutoDisabled"] = job.AutoDisabled,
             ["NextRunUtc"] = job.NextRunUtc,
@@ -216,6 +238,7 @@ public sealed partial class AzureTableScheduledJobRepository : IScheduledJobRepo
             CronExpression = entity.GetString("CronExpression") ?? string.Empty,
             TimeZoneId = entity.GetString("TimeZoneId") ?? "UTC",
             ArgumentsJson = entity.GetString("ArgumentsJson"),
+			TemplateName = entity.GetString("TemplateName"),
             IsEnabled = entity.GetBoolean("IsEnabled") ?? false,
             AutoDisabled = entity.GetBoolean("AutoDisabled") ?? false,
             NextRunUtc = entity.GetDateTimeOffset("NextRunUtc"),

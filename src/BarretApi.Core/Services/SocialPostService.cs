@@ -105,6 +105,28 @@ public sealed class SocialPostService(
 		SocialPost post,
 		CancellationToken cancellationToken = default)
 	{
+		var variants = Variants(post);
+		var results = new List<PlatformPostResult>();
+		foreach (var variant in variants)
+		{
+			results.AddRange(await PreviewVariantAsync(variant, cancellationToken));
+		}
+		return results;
+	}
+
+	private IReadOnlyList<SocialPost> Variants(SocialPost post)
+	{
+		var template = post.Template ?? PostingJobScope.Current?.Template;
+		if (template is null)
+		{
+			return [post];
+		}
+		var targets = post.TargetPlatforms.Count > 0 ? post.TargetPlatforms : GetTargetPlatformNames([]);
+		return targets.Distinct(StringComparer.OrdinalIgnoreCase).Select(p => template.Render(post, p)).ToList();
+	}
+
+	private async Task<IReadOnlyList<PlatformPostResult>> PreviewVariantAsync(SocialPost post, CancellationToken cancellationToken)
+	{
 		var plan = PreparePublication(post);
 		string? downloadError = null;
 		try
@@ -297,6 +319,23 @@ public sealed class SocialPostService(
 
 		var publicationId = Guid.NewGuid().ToString("N");
 		using var scope = _logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = publicationId });
+		var final = new List<PlatformPostResult>();
+		foreach (var variant in Variants(post))
+		{
+			final.AddRange(await PublishVariantAsync(variant with { PublicationId = publicationId }, directFailures, cancellationToken));
+		}
+		if (job is not null)
+		{
+			await job.FinishAsync(final.Any(r => r.Success || AutomatedDeliveryPolicy.RequiresReview(r)));
+		}
+		return final;
+	}
+
+	private async Task<IReadOnlyList<PlatformPostResult>> PublishVariantAsync(SocialPost post, AutomatedPostFailures? directFailures,
+		CancellationToken cancellationToken)
+	{
+		var job = PostingJobScope.Current;
+		var publicationId = post.PublicationId!;
 		var plan = PreparePublication(post);
 		var pending = plan.Targets;
 		var attempt = job?.Details.Attempt ?? 1;
@@ -346,12 +385,7 @@ public sealed class SocialPostService(
 			attempt++;
 		}
 
-		PlatformPostResult[] final = [.. plan.Targets.Select(t => t.Result!), .. unavailable];
-		if (job is not null)
-		{
-			await job.FinishAsync(final.Any(r => r.Success || AutomatedDeliveryPolicy.RequiresReview(r)));
-		}
-		return final;
+		return [.. plan.Targets.Select(t => t.Result!), .. unavailable];
 	}
 
 	// One-off scheduled posts have their own durable receipt and retry policy.

@@ -93,6 +93,8 @@ public sealed partial class RssBlogFeedReader(
 				HasPublicationDate = item.PublishDate != DateTimeOffset.MinValue,
                 Summary = ReadSummary(item),
                 HeroImageUrl = ReadHeroImageUrl(item),
+				Authors = ReadAuthors(item, feed),
+				Categories = item.Categories.Select(c => c.Name?.Trim()).OfType<string>().ToArray(),
                 Tags = ReadTags(item)
             });
         }
@@ -100,6 +102,15 @@ public sealed partial class RssBlogFeedReader(
         _logger.LogInformation("Read {EntryCount} entries from RSS feed", entries.Count);
         return entries;
     }
+
+	private static string[] ReadAuthors(SyndicationItem item, SyndicationFeed feed)
+	{
+		var creators = item.ElementExtensions.ReadElementExtensions<XElement>("creator", "http://purl.org/dc/elements/1.1/")
+			.Select(e => e.Value);
+		var people = item.Authors.Count == 0 && !creators.Any() ? feed.Authors : item.Authors;
+		return people.SelectMany(p => new[] { p.Name, p.Email }).Concat(creators)
+			.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+	}
 
     private static string? ReadHeroImageUrl(SyndicationItem item)
     {

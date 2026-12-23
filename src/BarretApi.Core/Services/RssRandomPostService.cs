@@ -36,7 +36,7 @@ public sealed class RssRandomPostService(
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.CooldownDays, RssRandomPostQuery.MaximumCooldownDays);
         _logger.LogInformation("Fetching RSS feed from {FeedUrl}", query.FeedUrl);
         var entries = await _blogFeedReader.ReadEntriesAsync(query.FeedUrl, cancellationToken);
-        var eligible = entries.ToList();
+		var eligible = query.Filter is null ? entries.ToList() : entries.Where(query.Filter.Matches).ToList();
         _logger.LogInformation("Feed returned {TotalEntries} entries", eligible.Count);
 
         if (query.ExcludeTags.Count > 0)
@@ -157,7 +157,8 @@ public sealed class RssRandomPostService(
         return new SocialPost
         {
             Source = anniversary is null ? "rss-random" : OnThisDayCommand.Source,
-            EntryIdentity = ArchiveCooldown.Identity(query.FeedUrl, entry),
+            Fields = TemplateFields.FromEntry(entry),
+			EntryIdentity = ArchiveCooldown.Identity(query.FeedUrl, entry),
             Text = $"{heading}\n\n{header}{entry.Title}\n{entry.CanonicalUrl}",
             Hashtags = hashtags,
             ImageUrls = media.Urls,

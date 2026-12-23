@@ -5,6 +5,7 @@ using BarretApi.Api.Features.PostHistory;
 using BarretApi.Core.Configuration;
 using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
+using BarretApi.Core.Services;
 using FastEndpoints;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -31,6 +32,8 @@ public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 		builder.WebHost.UseTestServer();
 		builder.Services.AddSingleton(_repository);
 		builder.Services.AddSingleton(_retry);
+		builder.Services.AddSingleton(TimeProvider.System);
+		builder.Services.AddSingleton<PublishingAnalytics>();
 		builder.Configuration["Auth:ApiKey"] = "test-key";
 		builder.Services.Configure<ApiKeyOptions>(builder.Configuration.GetSection(ApiKeyOptions.SectionName));
 		builder.Services.AddAuthentication(ApiKeyAuthHandler.SchemeName)
@@ -48,6 +51,29 @@ public sealed class PostHistoryRoutes_Tests : IAsyncDisposable
 		_app.StartAsync().GetAwaiter().GetResult();
 		_client = _app.GetTestClient();
 		_client.DefaultRequestHeaders.Add(ApiKeyAuthHandler.HeaderName, "test-key");
+	}
+
+	[Fact]
+	public async Task CountsUniquePostsAndSeparateAttempts_GivenMultiPageAnalytics()
+	{
+		var original = new PostHistoryDetails
+		{
+			Id = "first", Source = "rss-promotion", Text = "entry", Status = "Failed", Kind = "Automated",
+			AttemptedAtUtc = DateTimeOffset.UtcNow, CompletedAtUtc = DateTimeOffset.UtcNow, Hashtags = [], PublicationId = "article",
+			Results = [new() { Platform = "bluesky", Success = false }, new() { Platform = "mastodon", Success = true }]
+		};
+		var retry = original with { Id = "retry", RetryOfId = "first", Results = [new() { Platform = "bluesky", Success = true }] };
+		_repository.ListAsync(Arg.Any<PostHistoryQuery>(), Arg.Any<CancellationToken>()).Returns(
+			new PostHistoryPage([original], "more"), new PostHistoryPage([retry], null));
+
+		var report = (await _client.GetFromJsonAsync<PublishingReport>("/api/monitoring/publishing?days=7"))!;
+
+		report.Overall.Publications.ShouldBe(1);
+		report.Overall.Attempts.ShouldBe(3);
+		report.Overall.SuccessPercent.ShouldBe(66.67m);
+		report.Platforms.Single(p => p.Name == "bluesky").Retries.ShouldBe(1);
+		report.Days.Count.ShouldBe(1);
+		(await _client.GetAsync("/api/monitoring/publishing?days=0")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 	}
 
 	[Fact]

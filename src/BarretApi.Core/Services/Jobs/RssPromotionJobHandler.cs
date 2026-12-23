@@ -1,4 +1,4 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using Microsoft.Extensions.Logging;
 
@@ -16,7 +16,21 @@ public sealed class RssPromotionJobHandler(
     private readonly IBlogPromotionOrchestrator _orchestrator = orchestrator;
     private readonly ILogger<RssPromotionJobHandler> _logger = logger;
 
-    public sealed record Arguments(string? FeedUrl, string? Header, int? RecentDaysWindow);
+    public sealed record Arguments(string? FeedUrl, string? Header, int? RecentDaysWindow,
+		FeedFilter? Filter = null, bool? EnableReminderPosts = null, int? ReminderDelayHours = null)
+	{
+		public FeedPolicy? Policy => FeedPolicy.Create(Filter, EnableReminderPosts, ReminderDelayHours);
+
+		public string? Validate()
+		{
+			if (!string.IsNullOrWhiteSpace(FeedUrl) &&
+				(!Uri.TryCreate(FeedUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")))
+			{
+				return "Supply an absolute HTTP or HTTPS feed URL.";
+			}
+			return RecentDaysWindow is <= 0 ? "Use a positive recentDaysWindow." : Policy?.Validate();
+		}
+	}
 
     public string JobType => "rss-promotion";
 
@@ -30,11 +44,16 @@ public sealed class RssPromotionJobHandler(
             arguments?.FeedUrl,
             arguments?.Header,
             arguments?.RecentDaysWindow,
-            cancellationToken);
+            cancellationToken, arguments?.Policy);
 
         var text =
             $"{summary.EntriesEvaluated} evaluated, {summary.NewPostsSucceeded}/{summary.NewPostsAttempted} new, " +
             $"{summary.ReminderPostsSucceeded}/{summary.ReminderPostsAttempted} reminders.";
+
+		if (summary.EntriesFiltered > 0)
+		{
+			text += $" {summary.EntriesFiltered} filtered.";
+		}
 
         if (summary.Failures.Count == 0)
         {

@@ -19,6 +19,7 @@ for long posts and automated blog promotion from an RSS feed.
   - [Scheduled Post Management](#scheduled-post-management)
   - [POST /api/social-posts/scheduled/process — Process Due Scheduled Posts](#post-apisocial-postsscheduledprocess--process-due-scheduled-posts)
   - [GitHub release announcements](#github-release-announcements)
+  - [Publishing tools](#publishing-tools)
   - [POST /api/social-posts/rss-promotion — Trigger RSS Blog Promotion](#post-apisocial-postsrss-promotion--trigger-rss-blog-promotion)
   - [On This Day](#on-this-day)
   - [POST /api/social-posts/rss-random — Post Random RSS Entry](#post-apisocial-postsrss-random--post-random-rss-entry)
@@ -613,7 +614,8 @@ results still show which other platforms succeeded.
 
 Sources include `post`, `upload`, `thread`, `rss-promotion`, `rss-reminder`,
 `rss-random`, `on-this-day`, `github-release`, `tip-of-day`, `nasa-apod`,
-`satellite`, and `signboard`. Repeat the same filters with each returned
+`satellite`, `github-roundup`, `earth-observatory` and `signboard`.
+Repeat the same filters with each returned
 `continuationToken` until it is null.
 
 Thread results include individual `segments`. Scheduled retries have the same
@@ -935,6 +937,145 @@ Returned when at least one due post was attempted and no attempts succeeded.
 | **502** | Due posts were attempted and all attempts failed. |
 
 ---
+
+### Publishing tools
+
+Use `X-Api-Key` for these requests. Existing feeds and schedules keep their
+defaults when you omit the new fields.
+
+#### Feed selection and reminders
+
+Use `filter` on `rss-promotion`, `rss-random` and `on-this-day` in either the
+social post request or the job arguments. For example, this promotion
+selects matching articles and enables a reminder after two days.
+
+```json
+{
+  "feedUrl": "https://example.org/feed.xml",
+  "filter": {
+    "includeKeywords": ["Aspire", "Azure"],
+    "excludeAuthors": ["Guest"],
+    "includeCategories": ["Development"]
+  },
+  "enableReminderPosts": true,
+  "reminderDelayHours": 48
+}
+```
+
+Each list accepts up to 50 strings of 1–160 characters. Matching ignores
+case. Keywords match part of the title or summary. Authors and categories
+(including tags) match entire values. Use `includeAuthors`, `excludeKeywords`
+and `excludeCategories` for the other combinations. Any term in a list can
+match. Every populated inclusion list must match and exclusions win.
+
+Only `rss-promotion` supports reminder overrides. Omitted settings inherit
+the service defaults. The delay accepts 1–8760 hours. With a filter,
+reminders require the article to remain in the feed and still match.
+
+#### Reusable templates and platform overrides
+
+Save a template with `PUT /api/automation/templates/news`.
+
+```json
+{
+  "template": {
+    "default": { "text": "{text}", "hashtags": ["news"] },
+    "bluesky": { "text": "New today: {text}", "images": [] },
+    "linkedIn": { "hashtags": ["development"] }
+  }
+}
+```
+
+Use `GET /api/automation/templates` to list templates. Names are lowercase
+slugs up to 64 characters. Remove job references before using
+`DELETE /api/automation/templates/news`.
+
+Preview with `POST /api/social-posts`.
+
+```json
+{
+  "text": "Our release is ready.",
+  "templateName": "news",
+  "dryRun": true
+}
+```
+
+For inline overrides, replace `templateName` with `content` containing the
+inner template object. Recurring publishing jobs accept `templateName` on
+the job definition. One-off posts using `scheduledFor` do not accept either
+option.
+
+Each field falls back from `bluesky`, `mastodon` or `linkedIn` to `default`
+and then to the original post. Arrays replace existing values. Use `[]` to
+clear hashtags or images. Images take an HTTPS `url` and `altText`. Text
+supports `{text}`, `{platform}`, `{source}`, `{title}`, `{url}`, `{author}`
+and `{date}` (UTC). Missing titles use the original text, missing dates use
+today and missing authors or URLs expand to an empty string.
+
+#### Back up and restore the scheduler
+
+Save the JSON from `GET /api/automation/backup` privately. It includes job
+arguments, templates and rules, which may contain sensitive content. Run
+history, delivery claims, pause state and app credentials stay outside it.
+
+Send the saved object as `backup` to `POST /api/automation/restore`. For
+example, use PowerShell with an authenticated `$headers` dictionary and the
+API root in `$api` (including `/api`).
+
+```powershell
+$backup = Invoke-RestMethod "$api/automation/backup" -Headers $headers
+$plan = @{ backup = $backup; dryRun = $true } | ConvertTo-Json -Depth 32
+Invoke-RestMethod "$api/automation/restore" -Method Post -Headers $headers `
+    -ContentType 'application/json' -Body $plan
+```
+
+Review `create`, `replace`, `skip` and `enabled` before setting `dryRun` to
+`false`. Defaults skip existing jobs and disable new ones. Nothing is
+deleted. Set `overwriteExisting` to replace definitions, `restoreEnabled`
+to take enabled flags from the backup, `restoreTemplates` to merge templates
+(replacing matching names) and `restoreRules` to replace publishing rules.
+Each switch defaults to false. Up to 100 jobs are written atomically.
+Template and rule changes follow as separate writes. Recheck the plan
+after a conflict or interrupted restore.
+
+#### Publishing analytics
+
+`GET /api/monitoring/publishing?days=30` summarizes retained delivery history
+over 1–365 UTC calendar days including today. The response contains
+`overall`, `platforms`, `sources` and active `days`. Each group counts
+distinct publications, platform attempts, successes, failures and retries.
+Success percentage uses attempts as the denominator. A publication can
+appear in several groups. Engagement metrics are unavailable.
+
+#### Weekly GitHub activity and Earth Observatory
+
+Preview the previous complete Monday–Sunday UTC week with
+`POST /api/social-posts/github-roundup`.
+
+```json
+{
+  "repositories": ["barretb/BarretApi", "microsoft/aspire"],
+  "dryRun": true
+}
+```
+
+Specify one to five public repositories. Each active repository gets a
+link, default branch commit count, merged pull request count and latest
+stable release when available. Public GitHub rate limits apply. The reader
+checks up to 100 commits, 300 recently updated closed pull requests and
+100 releases per repository. A trailing `+` marks a lower bound.
+
+Send `{"dryRun":true}` to `POST /api/social-posts/earth-observatory` for
+the latest eligible [NASA image](https://science.nasa.gov/earth/earth-observatory/subscribe/feeds/),
+with source attribution, article link and alt text.
+
+Both endpoints accept an optional `platforms` array and default to preview.
+Check `status`, `text` and platform `results`. To publish, repeat the request
+with `dryRun: false` and the returned `key`. A key identifies the article
+or repository set and week. It does not freeze GitHub counts. A changed
+key or an existing claim returns HTTP 409. Manual and recurring posts
+share claims across platforms. Retry failed deliveries from post history.
+See [job examples](docs/JOB_SCHEDULER.md#source-jobs) for scheduling.
 
 ### GitHub release announcements
 
@@ -3119,6 +3260,21 @@ Azure authentication uses OIDC federated credentials through `azure/login@v3`.
 The user-assigned managed identity `id-barretapi-deploy` has the **Website
 Contributor** role on the Web App. GitHub stores the client, tenant, and
 subscription IDs. Deployment requires no publish profile or password.
+
+### Official releases
+
+For a stable release, increase `VersionPrefix` in `Directory.Build.props`
+and include matching release notes such as [v2.0.0](docs/v2.0.0.md) in
+the same push to `main`. The first lines provide the announcement summary.
+After production passes the commit health check, a separate job creates
+the matching Git tag and publishes a stable GitHub Release at that commit.
+The release job has repository write access. The deployment job keeps
+read access. Ordinary pushes with an unchanged version and manual deploys
+skip publication. A conflicting tag stops publication. Rerunning the
+original workflow after success leaves the release intact.
+
+The existing `github-release` scheduler can pick up a published release on
+its next eligible check. The deployment workflow sends no social posts.
 
 ### Deployment health check
 

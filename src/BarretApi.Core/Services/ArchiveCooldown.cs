@@ -46,7 +46,7 @@ public sealed class ArchiveCooldown(IPostHistoryRepository history)
 					identities.Add(identity);
 				}
 				// Older archive receipts also preserve the original URL on the last line.
-				urls.Add(Normalize(post.Text[(post.Text.LastIndexOf('\n') + 1)..]));
+				urls.Add(Normalize(post.ArchiveUrl ?? post.Text[(post.Text.LastIndexOf('\n') + 1)..]));
 			}
 			query = query with { ContinuationToken = page.ContinuationToken };
 		} while (query.ContinuationToken is not null);

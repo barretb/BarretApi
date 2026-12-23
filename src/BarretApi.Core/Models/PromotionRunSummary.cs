@@ -1,4 +1,4 @@
-namespace BarretApi.Core.Models;
+﻿namespace BarretApi.Core.Models;
 
 public enum PromotionPhase
 {
@@ -21,6 +21,7 @@ public sealed class PromotionRunSummary
     public required string RunId { get; init; }
     public required DateTimeOffset StartedAtUtc { get; init; }
     public required DateTimeOffset CompletedAtUtc { get; set; }
+	public int EntriesFiltered { get; set; }
     public int EntriesEvaluated { get; set; }
     public int NewPostsAttempted { get; set; }
     public int NewPostsSucceeded { get; set; }

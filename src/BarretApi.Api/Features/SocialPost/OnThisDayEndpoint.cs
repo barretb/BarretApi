@@ -10,6 +10,7 @@ namespace BarretApi.Api.Features.SocialPost;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class OnThisDayRequest
 {
+	public FeedFilter? Filter { get; init; }
 	public string? FeedUrl { get; init; }
 	public string TimeZoneId { get; init; } = "America/New_York";
 	public DateOnly? PreviewDate { get; init; }
@@ -23,6 +24,7 @@ public sealed class OnThisDayRequest
 		return new()
 		{
 			FeedUrl = FeedUrl,
+			Filter = Filter,
 			Platforms = Platforms,
 			ExcludeTags = ExcludeTags,
 			CooldownDays = CooldownDays,

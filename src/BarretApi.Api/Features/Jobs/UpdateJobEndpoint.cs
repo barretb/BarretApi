@@ -39,6 +39,13 @@ public sealed class UpdateJobEndpoint(
         // route-vs-body binding precedence ever changes.
         var name = Route<string>("Name");
 
+		if (req.TemplateName is { } template && !(await Resolve<PublishingGate>().ReadAsync(ct)).Templates.ContainsKey(template))
+		{
+			AddError(r => r.TemplateName, "Save this publishing template before assigning it to a job.");
+			await Send.ErrorsAsync(400, ct);
+			return;
+		}
+
         if (!JobRequestValidation.TryBuildSchedule(req, _handlerRegistry, out var schedule, out var jobTypeError, out var cronError, out var timeZoneError))
         {
             if (jobTypeError is not null)
@@ -80,6 +87,7 @@ public sealed class UpdateJobEndpoint(
         job.JobType = req.JobType.Trim();
         job.CronExpression = req.CronExpression.Trim();
         job.TimeZoneId = string.IsNullOrWhiteSpace(req.TimeZoneId) ? "UTC" : req.TimeZoneId.Trim();
+        job.TemplateName = req.TemplateName;
         job.ArgumentsJson = req.ArgumentsJson;
         job.IsEnabled = req.IsEnabled;
         job.AutoDisabled = false;

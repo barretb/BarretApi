@@ -36,5 +36,8 @@ public interface IScheduledJobRepository
 	// Return a held job to idle only if the worker still owns the claim.
 	Task ReleaseClaimAsync(ScheduledJobRecord job, CancellationToken ct);
 
+	// Atomically add missing definitions and replace only the exact idle versions reviewed.
+	Task<bool> TryRestoreAsync(IReadOnlyList<ScheduledJobRecord> jobs, CancellationToken ct);
+
     Task DeleteAsync(string name, CancellationToken cancellationToken = default);
 }

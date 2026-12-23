@@ -2,6 +2,8 @@
 
 public sealed class CreateSocialPostRequest
 {
+	public string? TemplateName { get; init; }
+	public Core.Models.PublishingTemplate? Content { get; init; }
     public string? Text { get; init; }
     public DateTimeOffset? ScheduledFor { get; init; }
     public List<string>? Hashtags { get; init; }

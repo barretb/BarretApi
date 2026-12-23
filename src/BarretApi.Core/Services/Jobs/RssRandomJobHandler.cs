@@ -27,7 +27,7 @@ public sealed class RssRandomJobHandler(
         int? MaxAgeDays,
         string? Header,
         int? CooldownDays = null,
-        bool DryRun = false);
+        bool DryRun = false, FeedFilter? Filter = null);
 
     public string JobType => "rss-random";
 
@@ -54,6 +54,7 @@ public sealed class RssRandomJobHandler(
 
         var query = new RssRandomPostQuery
         {
+			Filter = arguments?.Filter,
             FeedUrl = feedUrl,
             Platforms = arguments?.Platforms ?? [],
             ExcludeTags = arguments?.ExcludeTags ?? [],

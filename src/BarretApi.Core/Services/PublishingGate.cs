@@ -30,6 +30,33 @@ public sealed class PublishingGate(IPublishingRuleStore store, TimeProvider cloc
 		return ChangeAsync(state => state with { Rules = rules }, ct);
 	}
 
+	public Task<PublishingState> MergeTemplatesAsync(Dictionary<string, PublishingTemplate> templates, CancellationToken ct)
+	{
+		return ChangeAsync(state =>
+		{
+			var updated = new Dictionary<string, PublishingTemplate>(state.Templates);
+			foreach (var item in templates)
+			{
+				updated[item.Key] = item.Value;
+			}
+			if (!PublishingTemplate.ValidCatalog(updated))
+			{
+				throw new ArgumentException("Invalid template or catalog larger than 30000 serialized characters.", nameof(templates));
+			}
+			return state with { Templates = updated };
+		}, ct);
+	}
+
+	public Task<PublishingState> DeleteTemplateAsync(string name, CancellationToken ct)
+	{
+		return ChangeAsync(state =>
+		{
+			var updated = new Dictionary<string, PublishingTemplate>(state.Templates);
+			updated.Remove(name);
+			return state with { Templates = updated };
+		}, ct);
+	}
+
 	public Task<PublishingState> SetPauseAsync(int minutes, CancellationToken ct)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(minutes);
@@ -54,7 +81,7 @@ public sealed class PublishingGate(IPublishingRuleStore store, TimeProvider cloc
 	internal static bool AppliesTo(ScheduledJobRecord job)
 	{
 		var type = job.JobType.Trim().ToLowerInvariant();
-		if (type is "rss-random" or "github-release" or OnThisDayCommand.Source)
+		if (type is "rss-random" or "github-release" or OnThisDayCommand.Source or SourcePostCommand.GitHub or SourcePostCommand.Nasa)
 		{
 			try
 			{

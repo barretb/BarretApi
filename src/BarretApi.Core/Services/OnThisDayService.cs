@@ -57,6 +57,7 @@ public sealed class OnThisDayService(RssRandomPostService archive, SocialPostSer
 		var query = new RssRandomPostQuery
 		{
 			FeedUrl = command.FeedUrl ?? _feed,
+			Filter = command.Filter,
 			Platforms = command.Platforms,
 			ExcludeTags = command.ExcludeTags,
 			CooldownDays = command.CooldownDays,

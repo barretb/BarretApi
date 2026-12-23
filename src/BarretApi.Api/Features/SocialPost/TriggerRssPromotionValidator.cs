@@ -1,4 +1,4 @@
-using FastEndpoints;
+﻿using FastEndpoints;
 using FluentValidation;
 
 namespace BarretApi.Api.Features.SocialPost;
@@ -7,6 +7,13 @@ public sealed class TriggerRssPromotionValidator : Validator<TriggerRssPromotion
 {
     public TriggerRssPromotionValidator()
     {
+		RuleFor(x => x).Custom((req, context) =>
+		{
+			if (req.Policy?.Validate() is { } error)
+			{
+				context.AddFailure(error);
+			}
+		});
         RuleFor(x => x.FeedUrl)
             .Must(BeAValidAbsoluteHttpUrl!)
             .When(x => !string.IsNullOrWhiteSpace(x.FeedUrl))

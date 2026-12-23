@@ -10,6 +10,7 @@ public sealed class ScheduledJobRecord
     public required string JobType { get; set; }
     public required string CronExpression { get; set; }
     public string TimeZoneId { get; set; } = "UTC";
+	public string? TemplateName { get; set; }
     public string? ArgumentsJson { get; set; }
     public bool IsEnabled { get; set; }
     public bool AutoDisabled { get; set; }

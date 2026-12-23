@@ -1,7 +1,10 @@
 ﻿namespace BarretApi.Core.Models;
 
-public sealed class SocialPost
+public sealed record SocialPost
 {
+	public PublishingTemplate? Template { get; init; }
+	public TemplateFields? Fields { get; init; }
+	internal string? PublicationId { get; init; }
 	public string Source { get; init; } = "post";
 	public required string Text { get; init; }
 	public DateTimeOffset? ScheduledForUtc { get; init; }

@@ -86,6 +86,8 @@ public sealed class PostHistoryWriter(IPostHistoryRepository repository, ILogger
 				CompletedAtUtc = DateTimeOffset.UtcNow,
 				Kind = scheduledAttempt.HasValue ? "Scheduled" : job is null ? "Immediate" : "Automated",
 				Source = post.Source,
+				PublicationId = post.PublicationId,
+				ArchiveUrl = post.Source is "rss-random" or OnThisDayCommand.Source ? post.Fields?.Url : null,
 				ArchiveEntryIdentity = post.Source is "rss-random" or OnThisDayCommand.Source ? post.EntryIdentity : null,
 				Job = job,
 				ScheduledPostId = post.ScheduledPostId,

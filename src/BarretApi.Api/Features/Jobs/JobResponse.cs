@@ -1,4 +1,4 @@
-namespace BarretApi.Api.Features.Jobs;
+﻿namespace BarretApi.Api.Features.Jobs;
 
 public sealed class JobResponse
 {
@@ -7,6 +7,7 @@ public sealed class JobResponse
     public required string JobType { get; init; }
     public required string CronExpression { get; init; }
     public required string TimeZoneId { get; init; }
+	public string? TemplateName { get; init; }
     public string? ArgumentsJson { get; init; }
     public required bool IsEnabled { get; init; }
     public bool IsRunning { get; init; }

@@ -134,6 +134,7 @@ public sealed partial class YouTubeUploadsClient(
 			PublishedAtUtc = published.ToUniversalTime(),
 			Summary = snippet.Description?.Trim(),
 			HeroImageUrl = snippet.Thumbnails?.High?.Url ?? snippet.Thumbnails?.Medium?.Url ?? snippet.Thumbnails?.Default?.Url,
+			Authors = string.IsNullOrWhiteSpace(snippet.VideoOwnerChannelTitle) ? [] : [snippet.VideoOwnerChannelTitle.Trim()],
 			Tags = RssBlogFeedReader.ExtractInlineHashtags(snippet.Description)
 		};
 	}
@@ -145,7 +146,7 @@ public sealed partial class YouTubeUploadsClient(
 	private sealed record PlaylistItem(VideoDetails? ContentDetails, Snippet? Snippet, Visibility? Status);
 	private sealed record VideoDetails(string? VideoId, DateTimeOffset? VideoPublishedAt);
 	private sealed record Visibility(string? PrivacyStatus);
-	private sealed record Snippet(string? Title, string? Description, Thumbnails? Thumbnails);
+	private sealed record Snippet(string? Title, string? Description, Thumbnails? Thumbnails, string? VideoOwnerChannelTitle);
 	private sealed record Thumbnails(Thumbnail? High, Thumbnail? Medium, Thumbnail? Default);
 	private sealed record Thumbnail(string? Url);
 }

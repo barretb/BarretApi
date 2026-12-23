@@ -1,4 +1,4 @@
-namespace BarretApi.Api.Features.Jobs;
+﻿namespace BarretApi.Api.Features.Jobs;
 
 /// <summary>
 /// Body for both create and update. On update the name comes from the route and any
@@ -11,6 +11,7 @@ public sealed class SaveJobRequest
     public string JobType { get; set; } = string.Empty;
     public string CronExpression { get; set; } = string.Empty;
     public string TimeZoneId { get; set; } = "UTC";
+	public string? TemplateName { get; set; }
     public string? ArgumentsJson { get; set; }
     public bool IsEnabled { get; set; }
     public int MaxRetryCount { get; set; } = 2;

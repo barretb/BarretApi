@@ -1,4 +1,4 @@
-using BarretApi.Core.Models;
+﻿using BarretApi.Core.Models;
 
 namespace BarretApi.Api.Features.Jobs;
 
@@ -17,6 +17,7 @@ internal static class JobResponseMapper
             JobType = job.JobType,
             CronExpression = job.CronExpression,
             TimeZoneId = job.TimeZoneId,
+            TemplateName = job.TemplateName,
             ArgumentsJson = job.ArgumentsJson,
             IsEnabled = job.IsEnabled,
             IsRunning = job.RunState == JobRunState.Running,

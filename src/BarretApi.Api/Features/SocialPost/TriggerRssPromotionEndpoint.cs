@@ -1,4 +1,4 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using FastEndpoints;
 using Microsoft.Extensions.Logging;
@@ -32,7 +32,7 @@ public sealed class TriggerRssPromotionEndpoint(
     {
         try
         {
-            var summary = await _blogPromotionOrchestrator.RunAsync(req.FeedUrl, req.Header, req.RecentDaysWindow, ct);
+            var summary = await _blogPromotionOrchestrator.RunAsync(req.FeedUrl, req.Header, req.RecentDaysWindow, ct, req.Policy);
             var response = MapToResponse(summary);
             var statusCode = DetermineStatusCode(summary);
 
@@ -89,6 +89,7 @@ public sealed class TriggerRssPromotionEndpoint(
             StartedAtUtc = summary.StartedAtUtc,
             CompletedAtUtc = summary.CompletedAtUtc,
             EntriesEvaluated = summary.EntriesEvaluated,
+			EntriesFiltered = summary.EntriesFiltered,
             NewPostsAttempted = summary.NewPostsAttempted,
             NewPostsSucceeded = summary.NewPostsSucceeded,
             ReminderPostsAttempted = summary.ReminderPostsAttempted,

@@ -199,6 +199,16 @@ public sealed class JobDispatcher(
 				triggerType == JobTriggerType.Scheduled ? _gate : null);
             try
             {
+				if (job.TemplateName is { } templateName)
+				{
+					var state = await _gate!.ReadAsync(cancellationToken);
+					if (!state.Templates.TryGetValue(templateName, out var template))
+					{
+						result = JobExecutionResult.Fail($"Publishing template '{templateName}' was not found.");
+						break;
+					}
+					postingScope.Template = template;
+				}
                 result = await handler.ExecuteAsync(context, cancellationToken);
             }
 			catch (PublishingHeldException)

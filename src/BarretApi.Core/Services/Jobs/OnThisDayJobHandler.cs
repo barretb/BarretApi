@@ -24,7 +24,7 @@ public sealed class OnThisDayJobHandler(OnThisDayService service) : IScheduledJo
 		}
 		catch (JsonException)
 		{
-			return "Invalid On This Day arguments. Use feedUrl, platforms, excludeTags, cooldownDays and dryRun.";
+			return "Invalid On This Day arguments. Use feedUrl, filter, platforms, excludeTags, cooldownDays and dryRun.";
 		}
 	}
 

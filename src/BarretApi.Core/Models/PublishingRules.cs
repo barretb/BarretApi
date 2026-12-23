@@ -26,6 +26,8 @@ public sealed record PublishedLink(string Key, string? Origin, PublishingSlot Sl
 public sealed record PublishingState(PublishingRules Rules, DateTimeOffset? PausedUntilUtc = null,
 	PublishingSlot? Last = null, string? Version = null)
 {
+	public Dictionary<string, PublishingTemplate> Templates { get; init; } = [];
+
 	public string? HoldReason(DateTimeOffset now)
 	{
 		if (PausedUntilUtc > now)

@@ -581,6 +581,8 @@ The list is sorted alphabetically, not by registration order.
 | `jobType` | Wraps | Arguments |
 |---|---|---|
 | `github-release` | `GitHubReleaseService` | `{"repository":"example/project","includePrereleases":false,"includeCard":true,"platforms":["bluesky"],"dryRun":true}` — [release selection, templates and delivery claims](../README.md#github-release-announcements). |
+| `github-roundup` | `SourcePostService` | See [source jobs](#source-jobs). |
+| `earth-observatory` | `SourcePostService` | See [source jobs](#source-jobs). |
 | `on-this-day` | `OnThisDayService` | `{"dryRun":true}` |
 | `process-scheduled-posts` | `IScheduledSocialPostProcessor` | `{"maxCount":100}` |
 | `rss-promotion` | `IBlogPromotionOrchestrator` | `{"feedUrl":"https://example.com/feed.xml","header":"Check this out!","recentDaysWindow":7}` |
@@ -591,7 +593,8 @@ The list is sorted alphabetically, not by registration order.
 | `purge-job-runs` | `IJobRunRepository` (retention purge) | No arguments. Seeded automatically at `03:00 UTC` daily — see below. |
 
 The `tip-of-day` job requires a category and `github-release` requires a
-repository. Other types accept `argumentsJson: null`. Both `rss-random` and
+repository. A `github-roundup` needs a repository list. Other types accept
+`argumentsJson: null`. Both `rss-random` and
 `on-this-day` use the configured blog feed when `feedUrl` is omitted.
 
 YouTube channel jobs keep their existing RSS URLs and schedules. With the
@@ -606,6 +609,35 @@ to check the selection and image preparation without publishing. To inspect
 the actual thumbnails, use `POST /api/social-posts/rss-random` with `dryRun`.
 
 > **Empty `platforms` does not mean "post nowhere."** Passing `"platforms": []` (or omitting the field) means **use every configured platform** — the same "resolve to all configured platforms when the list is empty" behavior the `/api/social-posts/*` endpoints already use. This is easy to misread as "disable posting," but it is the opposite.
+
+### Source jobs
+
+Create a weekly preview using `POST /api/jobs`. To use an existing template
+add `"templateName": "news"` at the same level as `jobType`. Both create and
+update accept this field on recurring publishing jobs.
+
+```json
+{
+  "name": "weekly-github",
+  "jobType": "github-roundup",
+  "cronExpression": "0 14 * * 1",
+  "timeZoneId": "UTC",
+  "isEnabled": false,
+  "argumentsJson": "{\"repositories\":[\"barretb/BarretApi\"],\"dryRun\":true}"
+}
+```
+
+For a daily NASA check use `earth-observatory` with `0 15 * * *` and
+`"{\"dryRun\":true}"` as the argument string. Both job types accept
+`platforms`. Jobs default to live delivery when `dryRun` is omitted.
+Preview first, then set `dryRun` to false and `isEnabled` to true to
+automate publication. Empty weeks and already claimed items are skipped.
+
+For `rss-promotion`, `rss-random` and `on-this-day` use the same `filter`
+object as the direct API inside `argumentsJson`. Only `rss-promotion` accepts
+`enableReminderPosts` and `reminderDelayHours` there. See the
+[publishing guide](../README.md#publishing-tools) for examples, scheduler
+backups, analytics and template syntax.
 
 ### On This Day jobs
 

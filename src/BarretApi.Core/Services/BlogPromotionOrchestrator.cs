@@ -27,9 +27,13 @@ public sealed class BlogPromotionOrchestrator(
         string? feedUrl = null,
         string? header = null,
         int? recentDaysWindow = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, FeedPolicy? policy = null)
     {
         ValidateOptions();
+		if (policy?.Validate() is { } error)
+		{
+			throw new ArgumentException(error, nameof(policy));
+		}
 
         var now = DateTimeOffset.UtcNow;
         var runId = now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
@@ -70,7 +74,11 @@ public sealed class BlogPromotionOrchestrator(
         }
 
         summary.EntriesEvaluated = feedEntries.Count;
-        var feedEntriesByIdentity = feedEntries.ToDictionary(e => e.EntryIdentity, StringComparer.Ordinal);
+		if (policy?.Filter is { } filter)
+		{
+			summary.EntriesFiltered = feedEntries.RemoveAll(e => !filter.Matches(e));
+		}
+		var feedEntriesByIdentity = feedEntries.DistinctBy(e => e.EntryIdentity).ToDictionary(e => e.EntryIdentity, StringComparer.Ordinal);
         summary.LastTwoBlogPosts.AddRange(
             feedEntries
                 .OrderByDescending(e => e.PublishedAtUtc)
@@ -137,6 +145,7 @@ public sealed class BlogPromotionOrchestrator(
                 new SocialPost
                 {
                     Source = "rss-promotion",
+					Fields = TemplateFields.FromEntry(entry),
                     EntryIdentity = entry.EntryIdentity,
                     PromotionRunId = runId,
                     Text = BuildInitialPostText(entry, header),
@@ -163,10 +172,10 @@ public sealed class BlogPromotionOrchestrator(
             await _promotionRepository.UpsertAsync(initialRecord, cancellationToken);
         }
 
-        if (_options.EnableReminderPosts && PostingJobScope.Current?.MorePending != true)
+        if ((policy?.EnableReminderPosts ?? _options.EnableReminderPosts) && PostingJobScope.Current?.MorePending != true)
         {
             _logger.LogInformation("Starting reminder-post phase");
-            var reminderCutoff = now.AddHours(-_options.ReminderDelayHours);
+            var reminderCutoff = now.AddHours(-(policy?.ReminderDelayHours ?? _options.ReminderDelayHours));
             var trackedRecords = await _promotionRepository.GetAllAsync(cancellationToken);
 
             foreach (var trackedRecord in trackedRecords)
@@ -179,6 +188,12 @@ public sealed class BlogPromotionOrchestrator(
                 {
                     continue;
                 }
+
+				// A filtered reminder requires current feed metadata to establish eligibility.
+				if (policy?.Filter is not null && !feedEntriesByIdentity.ContainsKey(trackedRecord.EntryIdentity))
+				{
+					continue;
+				}
 
                 if (trackedRecord.InitialPostStatus != PostAttemptStatus.Succeeded)
                 {
@@ -221,6 +236,8 @@ public sealed class BlogPromotionOrchestrator(
                     new SocialPost
                     {
                         Source = "rss-reminder",
+						Fields = feedEntriesByIdentity.TryGetValue(trackedRecord.EntryIdentity, out var original)
+							? TemplateFields.FromEntry(original) : new(trackedRecord.Title, trackedRecord.CanonicalUrl, "", trackedRecord.PublishedAtUtc),
                         EntryIdentity = trackedRecord.EntryIdentity,
                         PromotionRunId = runId,
                         Text = BuildReminderPostText(trackedRecord, header),

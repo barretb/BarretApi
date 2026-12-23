@@ -1,6 +1,7 @@
 <Project>
 	<PropertyGroup>
 		<TargetFramework>net11.0</TargetFramework>
+		<VersionPrefix>2.0.0</VersionPrefix>
 		<LangVersion>latest</LangVersion>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>

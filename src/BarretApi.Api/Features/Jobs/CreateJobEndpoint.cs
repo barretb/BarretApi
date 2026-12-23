@@ -1,4 +1,4 @@
-using BarretApi.Core.Interfaces;
+﻿using BarretApi.Core.Interfaces;
 using BarretApi.Core.Models;
 using BarretApi.Core.Services;
 using FastEndpoints;
@@ -34,6 +34,13 @@ public sealed class CreateJobEndpoint(
 
     public override async Task HandleAsync(SaveJobRequest req, CancellationToken ct)
     {
+		if (req.TemplateName is { } template && !(await Resolve<PublishingGate>().ReadAsync(ct)).Templates.ContainsKey(template))
+		{
+			AddError(r => r.TemplateName, "Save this publishing template before assigning it to a job.");
+			await Send.ErrorsAsync(400, ct);
+			return;
+		}
+
         if (!JobRequestValidation.TryBuildSchedule(req, _handlerRegistry, out var schedule, out var jobTypeError, out var cronError, out var timeZoneError))
         {
             if (jobTypeError is not null)
@@ -70,6 +77,7 @@ public sealed class CreateJobEndpoint(
             JobType = req.JobType.Trim(),
             CronExpression = req.CronExpression.Trim(),
             TimeZoneId = string.IsNullOrWhiteSpace(req.TimeZoneId) ? "UTC" : req.TimeZoneId.Trim(),
+            TemplateName = req.TemplateName,
             ArgumentsJson = req.ArgumentsJson,
             IsEnabled = req.IsEnabled,
             MaxRetryCount = req.MaxRetryCount,

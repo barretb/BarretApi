@@ -7,6 +7,21 @@ public sealed class CreateSocialPostValidator : Validator<CreateSocialPostReques
 {
     public CreateSocialPostValidator()
     {
+		RuleFor(r => r).Custom((req, context) =>
+		{
+			if (req.TemplateName is not null && req.Content is not null)
+			{
+				context.AddFailure("Supply templateName or content, not both.");
+			}
+			if (req.Content?.Validate() is { } error)
+			{
+				context.AddFailure(error);
+			}
+			if (req.ScheduledFor.HasValue && (req.Content is not null || req.TemplateName is not null))
+			{
+				context.AddFailure("Templates are supported on immediate posts and recurring jobs.");
+			}
+		});
         RuleFor(x => x.Text)
             .NotEmpty()
             .When(x => x.Images is not { Count: > 0 } && string.IsNullOrWhiteSpace(x.Card?.Text))

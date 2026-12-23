@@ -1,10 +1,11 @@
-namespace BarretApi.Api.Features.SocialPost;
+﻿namespace BarretApi.Api.Features.SocialPost;
 
 public sealed class TriggerRssPromotionResponse
 {
     public required string RunId { get; init; }
     public required DateTimeOffset StartedAtUtc { get; init; }
     public required DateTimeOffset CompletedAtUtc { get; init; }
+	public int EntriesFiltered { get; init; }
     public int EntriesEvaluated { get; init; }
     public int NewPostsAttempted { get; init; }
     public int NewPostsSucceeded { get; init; }

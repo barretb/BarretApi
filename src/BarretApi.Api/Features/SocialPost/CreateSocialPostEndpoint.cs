@@ -134,7 +134,18 @@ public sealed class CreateSocialPostEndpoint(SocialPostService postService, ISoc
 
     public override async Task HandleAsync(CreateSocialPostRequest req, CancellationToken ct)
     {
-        var socialPost = MapToSocialPost(req);
+		var template = req.Content;
+		if (req.TemplateName is { } name)
+		{
+			var state = await Resolve<PublishingGate>().ReadAsync(ct);
+			if (!state.Templates.TryGetValue(name, out template))
+			{
+				AddError("Publishing template not found.");
+				await Send.ErrorsAsync(400, ct);
+				return;
+			}
+		}
+        var socialPost = MapToSocialPost(req) with { Template = template };
 
         if (req.DryRun)
         {
