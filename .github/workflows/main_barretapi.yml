@@ -107,7 +107,7 @@ jobs:
       contents: write
     steps:
       - name: Publish tagged release for a version bump
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const repo = context.repo
